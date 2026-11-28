@@ -138,15 +138,27 @@ impl Module for Linear {
             }
             2 => {
                 let mut out = input.matmul(&self.weights.transpose(0, 1));
-                let dim1 = out.shape()[0];
-                let dim2 = out.shape()[1];
 
-                for b in 0..dim1 {
-                    for o in 0..dim2 {
-                        let v = out.get(&[b, o]) + self.bias.get(&[o]);
-                        out.set(&[b, o], v);
+                if !out.is_contiguous() {
+                    out = out.make_contiguous();
+                }
+                let out_slice = out.as_mut_slice().unwrap();
+
+                let bias_temp;
+
+                let bias_slice = if let Some(s) = self.bias.as_slice() {
+                    s
+                } else {
+                    bias_temp = self.bias.make_contiguous();
+                    bias_temp.as_slice().unwrap()
+                };
+
+                for row in out_slice.chunks_exact_mut(self.out_sz) {
+                    for (o, &b) in row.iter_mut().zip(bias_slice) {
+                        *o += b;
                     }
                 }
+
                 out
             }
             _ => {

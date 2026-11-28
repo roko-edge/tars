@@ -1,11 +1,12 @@
 use crate::Loss;
 use crate::Optimizer;
-use crate::backward;
+use crate::backward_with_delta;
 use crate::data::*;
 use crate::format::{pretty, print_rule};
 use crate::sequential::*;
 use std::fmt::Debug;
 use std::time::{Duration, Instant};
+
 #[derive(Debug, Clone, Copy)]
 pub struct TrainSummary {
     pub epochs: usize,
@@ -34,6 +35,7 @@ fn throughput(samples: usize, elapsed: Duration) -> f64 {
         0.0
     }
 }
+
 impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
     pub fn new(model: &'a mut Sequential, optimizer: O, loss_fn: L) -> Self {
         Self {
@@ -42,10 +44,11 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
             loss_fn,
             qat_model: None,
             silent: false,
-            batch_size: 32,
+            batch_size: 1024,
             log_every: 1,
         }
     }
+
     pub fn with_qat(mut self, value: bool) -> Self {
         if value {
             self.qat_model
@@ -55,18 +58,22 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
         }
         self
     }
+
     pub fn silent(mut self, value: bool) -> Self {
         self.silent = value;
         self
     }
+
     pub fn batch_size(mut self, value: usize) -> Self {
         self.batch_size = value;
         self
     }
+
     pub fn log_every(mut self, value: usize) -> Self {
         self.log_every = value.max(1);
         self
     }
+
     fn print_training_init(&self, epochs: usize, train_dataset_len: usize) {
         if self.silent {
             return;
@@ -87,6 +94,7 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
         );
         print_rule("=");
     }
+
     fn print_epoch(
         &self,
         epochs: usize,
@@ -114,23 +122,22 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
             *window_samples = 0;
         }
     }
+
     fn print_training_end(&self, training_duration: Duration, avg_throughput: f64) {
         if self.silent {
             return;
         }
 
         print_rule("=");
-
         println!(
             "Training completed in: {:.2?} | Average throughput: {} samples/s",
             training_duration,
             pretty(avg_throughput.max(0.0).round() as usize)
         );
-
         print_rule("=");
-
         println!();
     }
+
     pub fn fit(&mut self, train_dataset: &[Data], epochs: usize) -> TrainSummary {
         let mut loader = DataMiniBatches::new(train_dataset, self.batch_size, 42);
 
@@ -147,25 +154,36 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
         for i in 1..=epochs {
             let mut epoch_loss_sum = 0.0;
             let mut processed_samples = 0;
+
             for batch in loader.iter_epoch() {
                 let cache;
+                let batch_loss;
+
                 let grad = if let Some(effective_model) = self.qat_model.as_mut() {
                     self.model.quantize_into(effective_model, &mut scales);
                     cache = effective_model.forward_cache(&batch.input);
-                    backward(effective_model, &cache, &batch.target, &self.loss_fn)
+                    let (loss_value, delta) = self
+                        .loss_fn
+                        .forward_and_backward(cache.output(), &batch.target);
+                    batch_loss = loss_value;
+                    backward_with_delta(effective_model, &cache, delta)
                 } else {
                     cache = self.model.forward_cache(&batch.input);
-                    backward(self.model, &cache, &batch.target, &self.loss_fn)
+                    let (loss_value, delta) = self
+                        .loss_fn
+                        .forward_and_backward(cache.output(), &batch.target);
+                    batch_loss = loss_value;
+                    backward_with_delta(self.model, &cache, delta)
                 };
 
-                let batch_loss = self.loss_fn.forward(cache.output(), &batch.target);
                 let batch_samples = batch.len();
 
-                epoch_loss_sum += (batch_loss) as f64 * batch_samples as f64;
+                epoch_loss_sum += batch_loss as f64 * batch_samples as f64;
                 processed_samples += batch_samples;
 
                 self.optimizer.step(self.model, &grad);
             }
+
             window_samples += processed_samples;
             let avg_loss = epoch_loss_sum / processed_samples as f64;
             final_loss = avg_loss as f32;
@@ -182,6 +200,7 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
         let training_duration = training_start.elapsed();
         let avg_throughput = throughput(train_dataset.len() * epochs, training_duration);
         self.print_training_end(training_duration, avg_throughput);
+
         TrainSummary {
             epochs,
             duration: training_duration,
