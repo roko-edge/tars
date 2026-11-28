@@ -118,13 +118,10 @@ impl<T: Element> Tensor<T> {
     }
 
     pub fn step_logical(shape: &[usize], v: &mut [usize]) {
-<<<<<<< Updated upstream
-=======
         if shape.is_empty() || shape.contains(&0) {
             return;
         }
 
->>>>>>> Stashed changes
         v[shape.len() - 1] += 1;
 
         let mut i = shape.len() - 1;
