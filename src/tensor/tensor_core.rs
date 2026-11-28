@@ -86,7 +86,6 @@ pub struct Tensor<T: Element> {
 pub trait MatMul<Rhs> {
     type Output;
     fn matmul(&self, rhs: &Rhs) -> Self::Output;
-    fn std_matmul(&self, rhs: &Rhs) -> Self::Output;
 }
 
 // Geometry
@@ -156,21 +155,16 @@ impl<T: Element> Tensor<T> {
     }
 
     pub fn is_contiguous(&self) -> bool {
-        if self.strides.len() != self.shape.len() || self.offset != 0 {
-            return false;
-        }
-
-        let mut expected = 1;
-
-        for (&dim, &stride) in self.shape.iter().zip(self.strides.iter()).rev() {
-            if stride != expected {
-                return false;
-            }
-
-            expected *= dim;
-        }
-
-        true
+        self.offset == 0
+            && self
+                .shape
+                .iter()
+                .zip(&self.strides)
+                .rev()
+                .try_fold(1usize, |exp, (&dim, &stride)| {
+                    (stride == exp).then_some(exp * dim)
+                })
+                .is_some()
     }
 
     pub fn strides(&self) -> &[usize] {
