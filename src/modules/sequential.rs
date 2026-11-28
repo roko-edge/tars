@@ -71,13 +71,11 @@ impl Sequential {
     }
 
     pub fn relu(mut self) -> Self {
-        //TODO: apply random function in previous linear
         self.modules.push(AnyModule::Activation(Activation::Relu));
         self
     }
 
     pub fn sigmoid(mut self) -> Self {
-        //TODO: apply random function in previou:s linear
         self.modules
             .push(AnyModule::Activation(Activation::Sigmoid));
         self
@@ -211,5 +209,22 @@ impl Module for Sequential {
         }
 
         output
+    }
+}
+
+impl std::fmt::Display for Sequential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut sep = "";
+
+        for module in &self.modules {
+            match module {
+                AnyModule::Linear(l) => write!(f, "{sep}Linear({}, {})", l.in_sz, l.out_sz)?,
+                AnyModule::Activation(Activation::Relu) => write!(f, "{sep}ReLU")?,
+                AnyModule::Activation(Activation::Sigmoid) => write!(f, "{sep}Sigmoid")?,
+            }
+            sep = " -> ";
+        }
+
+        Ok(())
     }
 }

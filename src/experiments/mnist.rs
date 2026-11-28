@@ -17,7 +17,7 @@ pub fn train() -> Train<SoftmaxCE> {
         .collect();
 
     Train {
-        model: Sequential::new(784, 64).relu().linear(10),
+        model: Sequential::new(784, 10).relu(),
 
         epochs: 10,
 
