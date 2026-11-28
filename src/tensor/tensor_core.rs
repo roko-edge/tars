@@ -92,12 +92,12 @@ pub trait MatMul<Rhs> {
 // Geometry
 impl<T: Element> Tensor<T> {
     pub fn new(data: T::Storage, shape: Vec<usize>) -> Self {
-        let required: usize = shape.iter().product();
-        assert!(data.len() >= required);
+        assert!(data.len() >= shape.iter().product());
         Self::from(data, shape, 0)
     }
 
     fn from(data: T::Storage, shape: Vec<usize>, offset: usize) -> Self {
+        assert!(data.len() >= shape.iter().product());
         let strides = Self::contiguous_strides(&shape);
         Self {
             storage: data,
@@ -118,6 +118,13 @@ impl<T: Element> Tensor<T> {
     }
 
     pub fn step_logical(shape: &[usize], v: &mut [usize]) {
+<<<<<<< Updated upstream
+=======
+        if shape.is_empty() || shape.contains(&0) {
+            return;
+        }
+
+>>>>>>> Stashed changes
         v[shape.len() - 1] += 1;
 
         let mut i = shape.len() - 1;
@@ -152,7 +159,21 @@ impl<T: Element> Tensor<T> {
     }
 
     pub fn is_contiguous(&self) -> bool {
-        self.strides == Self::contiguous_strides(&self.shape) && self.offset == 0
+        if self.strides.len() != self.shape.len() || self.offset != 0 {
+            return false;
+        }
+
+        let mut expected = 1;
+
+        for (&dim, &stride) in self.shape.iter().zip(self.strides.iter()).rev() {
+            if stride != expected {
+                return false;
+            }
+
+            expected *= dim;
+        }
+
+        true
     }
 
     pub fn strides(&self) -> &[usize] {
@@ -210,10 +231,10 @@ impl<T: Element> Tensor<T> {
     }
 
     pub fn from_vec(data: Vec<T>, shape: Vec<usize>) -> Self {
-        let required: usize = shape.iter().product();
-        assert_eq!(data.len(), required);
+        assert!(data.len() >= shape.iter().product());
         Self::new(<T::Storage as StorageOps<T>>::from_vec(data), shape)
     }
+
     pub fn as_slice(&self) -> Option<&[T]> {
         if self.is_contiguous() {
             let offset = self.offset;
@@ -223,6 +244,7 @@ impl<T: Element> Tensor<T> {
             None
         }
     }
+
     pub fn as_mut_slice(&mut self) -> Option<&mut [T]> {
         if self.is_contiguous() {
             let offset = self.offset;
@@ -332,11 +354,21 @@ where
 {
     pub fn sum(&self) -> T {
         let mut out = T::zero();
-        let mut idx = vec![0usize; self.shape.len()];
-        for _ in 0..self.numel() {
-            out += self.get(&idx);
-            Self::step_logical(&self.shape, &mut idx);
+
+        if self.is_contiguous()
+            && let Some(slice) = self.as_slice()
+        {
+            for v in slice {
+                out += v.clone();
+            }
+        } else {
+            let mut idx = vec![0usize; self.shape.len()];
+            for _ in 0..self.numel() {
+                out += self.get(&idx);
+                Self::step_logical(&self.shape, &mut idx);
+            }
         }
+
         out
     }
 }

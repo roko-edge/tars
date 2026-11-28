@@ -4,6 +4,7 @@ use crate::ForwardCache;
 use crate::Loss;
 use crate::Sequential;
 use crate::act_functions::*;
+use crate::activations;
 use crate::tensor_core::{MatMul, Tensor};
 
 #[derive(Clone, Debug)]
@@ -29,17 +30,7 @@ pub fn backward(
     let b = pred.shape()[0];
 
     let mut grad = Grad {
-        modules: model
-            .modules
-            .iter()
-            .map(|m| match m {
-                AnyModule::Linear(l) => Some(LinearGrad {
-                    weights: Tensor::zeros(vec![l.out_sz, l.in_sz]),
-                    bias: Tensor::zeros(vec![l.out_sz]),
-                }),
-                AnyModule::Activation(_) => None,
-            })
-            .collect(),
+        modules: vec![None; model.modules.len()],
     };
 
     for m in (0..model.modules.len()).rev() {
@@ -59,15 +50,33 @@ pub fn backward(
                     weights: dw,
                     bias: db,
                 });
-                delta = delta.matmul(&linear.weights);
+
+                if m > 0 {
+                    delta = delta.matmul(&linear.weights);
+                }
             }
 
             AnyModule::Activation(activation) => {
-                let deriv = match activation {
-                    Activation::Relu => cache.module_input(m).map(relu_deriv_from_z),
-                    Activation::Sigmoid => cache.module_output(m).map(sigmoidf_deriv_from_a),
-                };
-                delta = delta.mul(&deriv);
+                let d_slice = delta.as_mut_slice().unwrap();
+
+                match activation {
+                    Activation::Relu => {
+                        let z_slice = cache.module_input(m).as_slice().unwrap();
+
+                        for (d, &z) in d_slice.iter_mut().zip(z_slice.iter()) {
+                            if z <= 0.0 {
+                                *d = 0.0;
+                            }
+                        }
+                    }
+                    Activation::Sigmoid => {
+                        let a_slice = cache.module_input(m).as_slice().unwrap();
+
+                        for (d, &a) in d_slice.iter_mut().zip(a_slice.iter()) {
+                            *d *= a * (1.0 - a);
+                        }
+                    }
+                }
             }
         }
     }
