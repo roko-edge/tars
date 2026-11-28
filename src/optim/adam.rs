@@ -29,6 +29,8 @@ struct StepParams {
 
 impl Adam {
     pub fn new(model: &Sequential, lr: f32) -> Self {
+        assert!(lr.is_finite() && lr >= 0.0, "invalid lr for Adam");
+
         let len = model.modules.len();
         let mut m_weights = Vec::with_capacity(len);
         let mut v_weights = Vec::with_capacity(len);
@@ -138,12 +140,19 @@ impl Adam {
             "Adam: param and v shapes differ"
         );
 
-        param.make_contiguous();
-        m_tensor.make_contiguous();
-        v_tensor.make_contiguous();
-
+        if !param.is_contiguous() {
+            *param = param.make_contiguous();
+        }
         let param_slice = param.as_mut_slice().unwrap();
+
+        if !m_tensor.is_contiguous() {
+            *m_tensor = m_tensor.make_contiguous();
+        }
         let m_slice = m_tensor.as_mut_slice().unwrap();
+
+        if !v_tensor.is_contiguous() {
+            *v_tensor = v_tensor.make_contiguous();
+        }
         let v_slice = v_tensor.as_mut_slice().unwrap();
 
         let grad_temp;
@@ -151,8 +160,7 @@ impl Adam {
         let grad_slice = if let Some(s) = grad.as_slice() {
             s
         } else {
-            grad_temp = grad.clone();
-            grad_temp.make_contiguous();
+            grad_temp = grad.make_contiguous();
             grad_temp.as_slice().unwrap()
         };
 
