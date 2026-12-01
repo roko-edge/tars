@@ -34,20 +34,22 @@ consuming builder appends layers while tracking the current feature width.
 Each random layer initializes from a fixed seed and starts with zero biases.
 
 `Sequential::forward_cache` records its input and each module output. The
-free `backward` function walks those entries in reverse and returns gradients
-indexed by module. BGD and Adam update the model parameters. Full-model finite
-differences are a verification task. [Current public API](../API.md) ·
+free `backward` and `backward_with_delta` functions walk those entries in
+reverse and return gradients indexed by module. BGD and Adam (including
+`Adam::w` weight decay) update the model parameters. Multilayer finite-difference
+gradient checks run in `tests/grad_check.rs`. [Current public API](../API.md) ·
 [Target training interfaces](specs/TRAINING.md)
 
 ## Runnable examples
 
 Standalone examples under `examples/` exercise the public library API without
 coupling datasets to `src/lib.rs`. [`examples/mnist.rs`](../../examples/mnist.rs)
-trains `784 → 64 → 10` on `train_data` with `Adam` and `.with_qat(true)`,
-evaluates latent `f32` and scaled ternary projections on `test_data` via
-`ModelReport`, and invokes `export_quantized_model` and `export_inference` on
-the first 100 test samples. `examples/or.rs` and `examples/xor.rs` exercise
-`Adam`/`MSE` on the two-input logic gates.
+trains `784 → 128 → 10` on `train_data` with `Adam::w`, `LrSchedule::Cosine`,
+`val_split(0.10)`, `restore_best(true)`, and `.with_qat(true)`, evaluates latent
+`f32` and scaled ternary projections on `test_data` via `ModelReport`, and
+invokes `export_quantized_model` and `export_inference` on the first 100 test
+samples. `examples/or.rs` and `examples/xor.rs` exercise `Adam`/`MSE` on the
+two-input logic gates.
 [Experiment behavior](../EXPERIMENTS.md#selection-and-execution)
 
 ## Visualization
@@ -132,11 +134,13 @@ weights, scales, biases, and inference data. [Simulation commands](../../npu/REA
 ## Integration Boundary
 
 `export_quantized_model` writes dense ternary weights and Q8.24 scales and biases.
-`export_inference` writes Q8.24 inputs and float-derived predictions.
-`npu.sv` receives parameters through ports, and elaboration configures the
-layer dimensions. The current Tier 2 comparator allows one LSB. The release
-requires expected words from the independent Rust integer reference and an
-exact comparison. [Artifact encoding and consumers](MEM_FORMAT.md) ·
+`export_inference` writes Q8.24 inputs and Q8.24 integer-reference predictions
+from `forward_q8_24`. `npu.sv` receives parameters through ports, and elaboration
+configures the layer dimensions (`784 → 64 → 10` default; `tb_parity.sv`
+currently sets `H = 128` with exact word comparison `got !== exp`). Reconciling
+the development `H = 128` fixture with the `784 → 64 → 10` release contract and
+scoring the full held-out test split in `forward_q8_24` remain open.
+[Artifact encoding and consumers](MEM_FORMAT.md) ·
 [Parity delivery plan](../project/V0_DELIVERY_PLAN.md#24-how-do-export-and-rtl-establish-exact-parity-pending)
 
 ## Glossary

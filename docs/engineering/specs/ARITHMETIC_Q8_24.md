@@ -130,16 +130,19 @@ order of evaluation:
 The implementation of record is `npu/src/epilogue.sv`, instantiated once per
 layer engine by `npu/src/layer_engine.sv`.
 
-### 3.4 Current Deviation (Normative Warning)
+### 3.4 Current Implementation Status and Remaining Gaps
 
-- **[PENDING] Integer reference.** The exporter serializes float predictions
-  to `target.mem`. The reference evaluator must consume the encoded artifacts
-  and apply Section 3.3, including floor rescaling and the two saturations.
-  External float-to-Q8.24 encoding remains a separate operation.
-- **[CONFLICT] Comparator.** The Tier 2 bench loads `wt.mem`, `w0.mem`,
-  `bias.mem`, `activations.mem`, and `target.mem`. It allows a one-LSB
-  difference and calculates that difference in a signed 32-bit word. The
-  release protocol requires exact equality of output words.
+- **[PARTIAL] Integer reference (`forward_q8_24`).** `src/export.rs`
+  implements `forward_q8_24` applying Section 3.3 (64-bit ternary accumulation,
+  arithmetic right shift by 24, and two `sat_i32` saturations, `RELU` only) and
+  `export_inference` writes its outputs to `target.mem`. Decoupling it from
+  `src/export.rs`, validating external `to_q8_24` rounding, and evaluating all
+  10,000 test-split samples for held-out accuracy remain [PENDING].
+- **[IMPLEMENTED IN DEVELOPMENT / TOPOLOGY CONFLICT] Comparator.** The Tier 2
+  bench loads `wt.mem`, `w0.mem`, `bias.mem`, `activations.mem`, and
+  `target.mem` and enforces exact equality (`got !== exp`), passing
+  `1000/1000` words on `784 → 128 → 10`. Aligning `tb_parity.sv` (`H = 128`)
+  and `examples/mnist.rs` with the `784 → 64 → 10` release shape remains open.
   [Current memory files](../MEM_FORMAT.md) · [Tier 2 bench](../../../npu/tests/tb_parity.sv)
 
 ---

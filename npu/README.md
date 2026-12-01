@@ -123,7 +123,7 @@ Section 5:
 | Tier | Scope | Golden source | State |
 |---|---|---|---|
 | ① `tb_core` | Ternary primitives and the assembled wrapper | Hand-computed values in the testbench | Implemented under `make test-core` / `make test` |
-| ② `tb_parity` | Assembled `784 → 64 → 10` wrapper | Current development inputs and float-derived expectations. Release requires the independent Rust integer reference. | [PENDING] Bench and command exist. The comparator allows one LSB and must become an exact word comparison. |
+| ② `tb_parity` | Assembled `npu` wrapper (`H = 128` in bench; `784 → 64 → 10` release target) | Q8.24 expectations from `forward_q8_24` in `target.mem` | Exact comparator (`got !== exp`) implemented; passes `1000/1000` words at `H = 128` against `examples/mnist.rs` output (`H = 64` release alignment [PENDING]) |
 | ③ `tb_shell` | Programmable top: sequencer, memories, I/O | System-level golden + `program.mem` | Deferred to v0.1.1 (LOG-008) |
 
 Tier 1 runs one two-layer inference and checks both output words against
@@ -132,8 +132,9 @@ requests while busy are listed in the [protocol contract](../docs/engineering/PR
 
 ## Current Limitations
 
-- The legacy `weights.mem` contains dense Q8.24 words. The smoke bench reads
-  their low two bits into its ternary array. The assembled bench uses `wt.mem`.
+- Generated `npu/data/*.mem` artifacts are untracked and ignored by `.gitignore`.
+  The legacy smoke bench (`tb.sv`) reads `data/weights.mem`, which is no longer
+  checked in or emitted by `export_quantized_model` (which emits `wt.mem`).
   [Current and legacy artifacts](../docs/engineering/MEM_FORMAT.md)
 - `IN`, `H`, and `OUT` are elaboration parameters. Runtime shapes and the
   programmable sequencer are deferred to v0.1.1.

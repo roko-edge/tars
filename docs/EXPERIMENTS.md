@@ -30,9 +30,9 @@ initializes biases to zero.
 
 | Command | Network | Optimizer | Epochs | Learning rate | Batch size | Log interval | QAT |
 |---|---|---|---:|---:|---:|---:|:---:|
-| `cargo run --example or` | `2 -> Linear(1) -> Sigmoid` | `Adam` | 100 | 3.0 | 4 | 5 | `false` |
+| `cargo run --example or` | `2 -> Linear(1) -> Sigmoid` | `Adam` | 5,000 | 3.0 | 4 | 250 | `false` |
 | `cargo run --example xor` | `2 -> Linear(4) -> Sigmoid -> Linear(1) -> Sigmoid` | `Adam` | 10,000 | 1.0 | 4 | 500 | `false` |
-| `cargo run --release --example mnist` | `784 → 64 → 10`, ReLU after the hidden layer | `Adam` | 10 | 0.003 | 32 | 1 | `true` |
+| `cargo run --release --example mnist` | `784 → 128 → 10`, ReLU after the hidden layer | `Adam::w` (`wd = 0.0002`) | 50 | 0.002 (Cosine, `min_lr = 5e-6`, `warmup = 5`) | 512 | 2 | `true` |
 
 The OR and XOR datasets contain the complete two-input truth table.
 
@@ -48,16 +48,21 @@ The OR and XOR datasets contain the complete two-input truth table.
 [`examples/mnist.rs`](../examples/mnist.rs) encodes the official MNIST training
 split (`train_data`, 60,000 samples) into `DatasetSplit::train` and the official
 test split (`test_data`, 10,000 samples) into `DatasetSplit::eval` with
-ten-class one-hot targets. It trains with `Adam` (`lr = 0.003`), QAT enabled
-(`Trainer::with_qat(true)`), and batch size `32`, then builds a `ModelReport`
-evaluating latent `f32` accuracy, scaled ternary projection accuracy,
-per-layer/total sparsity, and model memory footprint on `data.eval`. Note that
-while evaluation now uses `test_data`, both accuracies are still evaluated in
-`Tensor<f32>` arithmetic and `Sequential::evaluate_accuracy` currently hardcodes
-10-class `(0..10)` argmax; the release comparison additionally requires the
-bit-exact Q8.24 integer reference and generalizing `evaluate_accuracy` via
-`Decision` (which unblocks accuracy scoring on single-output examples like OR
-and XOR, which currently print truth-table predictions directly).
+ten-class one-hot targets. It trains `784 → 128 → 10` with `Adam::w` (`lr = 0.002`,
+`weight_decay = 0.0002`), `LrSchedule::Cosine { min_lr: 5e-6, warmup: 5 }`,
+`val_split(0.10)` (54,000 train / 6,000 validation), `restore_best(true)`,
+QAT enabled (`Trainer::with_qat(true)`), and batch size `512` for `50` epochs,
+then builds a `ModelReport` evaluating latent `f32` accuracy, scaled ternary
+projection accuracy, per-layer/total sparsity, and model memory footprint on
+`data.eval`. Note that while the release contract targets `784 → 64 → 10` with
+`BGD`, the current MNIST example uses `784 → 128 → 10` with `Adam::w`, both
+`ModelReport` accuracies are still evaluated in `Tensor<f32>` arithmetic, and
+`Sequential::evaluate_accuracy` currently hardcodes 10-class `(0..10)` argmax;
+release scoring additionally requires evaluating all `data.eval` samples through
+the Q8.24 integer reference (`forward_q8_24`) and generalizing
+`evaluate_accuracy` via `Decision` (which unblocks accuracy scoring on
+single-output examples like OR and XOR, which currently print truth-table
+predictions directly).
 [MNIST example](../examples/mnist.rs) ·
 [Trainer defaults](API.md#3-training-operations) ·
 [Release evaluation](project/V0_DELIVERY_PLAN.md#231-how-do-we-keep-the-final-mnist-evaluation-independent-proposed)
@@ -75,8 +80,8 @@ Associate reported results with their exact source revision and configuration.
 
 `examples/mnist.rs` calls `export_quantized_model` using the quantized model and
 scales retained in `report.quantized`, then calls `export_inference` on the first
-100 samples of `data.eval` (`test_data`), evaluating the scaled ternary model in
-float arithmetic. [Memory format](engineering/MEM_FORMAT.md)
+100 samples of `data.eval` (`test_data`), writing Q8.24 integer-reference
+outputs produced by `forward_q8_24`. [Memory format](engineering/MEM_FORMAT.md)
 The batch loader requires a nonempty dataset, a positive batch size, and
 rank-one input and target tensors with consistent lengths across samples.
 
