@@ -9,6 +9,7 @@ pub struct Adam {
     pub beta2: f32,
     pub eps: f32,
     pub t: usize,
+    pub weight_decay: f32,
     pub m_weights: Vec<Option<Tensor<f32>>>,
     pub v_weights: Vec<Option<Tensor<f32>>>,
     pub m_bias: Vec<Option<Tensor<f32>>>,
@@ -25,12 +26,15 @@ struct StepParams {
     inv_bc2: f32,
     one_minus_b1: f32,
     one_minus_b2: f32,
+    decay: f32,
 }
 
 impl Adam {
     pub fn new(model: &Sequential, lr: f32) -> Self {
+        Self::w(model, lr, 0.0)
+    }
+    pub fn w(model: &Sequential, lr: f32, weight_decay: f32) -> Self {
         assert!(lr.is_finite() && lr >= 0.0, "invalid lr for Adam");
-
         let len = model.modules.len();
         let mut m_weights = Vec::with_capacity(len);
         let mut v_weights = Vec::with_capacity(len);
@@ -60,13 +64,17 @@ impl Adam {
             beta2: 0.999,
             eps: 1e-8,
             t: 0,
+            weight_decay,
             m_weights,
             v_weights,
             m_bias,
             v_bias,
         }
     }
-
+    pub fn with_weight_decay(mut self, weight_decay: f32) -> Self {
+        self.weight_decay = weight_decay;
+        self
+    }
     pub fn step(&mut self, model: &mut Sequential, grad: &Grad) {
         assert_eq!(
             model.modules.len(),
@@ -81,7 +89,7 @@ impl Adam {
 
         self.t += 1;
 
-        let params = StepParams {
+        let weight_params = StepParams {
             lr: self.lr,
             beta1: self.beta1,
             beta2: self.beta2,
@@ -90,8 +98,12 @@ impl Adam {
             inv_bc2: 1.0 / (1.0 - self.beta2.powi(self.t as i32)),
             one_minus_b1: 1.0 - self.beta1,
             one_minus_b2: 1.0 - self.beta2,
+            decay: 1.0 - self.lr * self.weight_decay,
         };
-
+        let bias_params = StepParams {
+            decay: 1.0,
+            ..weight_params
+        };
         for i in 0..model.modules.len() {
             let (
                 AnyModule::Linear(linear),
@@ -112,8 +124,14 @@ impl Adam {
                 continue;
             };
 
-            Self::update_tensor(&mut linear.weights, &linear_grad.weights, mw, vw, params);
-            Self::update_tensor(&mut linear.bias, &linear_grad.bias, mb, vb, params);
+            Self::update_tensor(
+                &mut linear.weights,
+                &linear_grad.weights,
+                mw,
+                vw,
+                weight_params,
+            );
+            Self::update_tensor(&mut linear.bias, &linear_grad.bias, mb, vb, bias_params);
         }
     }
 
@@ -176,7 +194,7 @@ impl Adam {
             let m_hat = *m * p.inv_bc1;
             let v_hat = *v * p.inv_bc2;
 
-            *w -= p.lr * m_hat / (v_hat.sqrt() + p.eps);
+            *w = *w * p.decay - p.lr * m_hat / (v_hat.sqrt() + p.eps);
         }
     }
 }
@@ -184,6 +202,9 @@ impl Adam {
 impl Optimizer for Adam {
     fn lr(&self) -> f32 {
         self.lr
+    }
+    fn set_lr(&mut self, lr: f32) {
+        self.lr = lr;
     }
     fn step(&mut self, model: &mut Sequential, grad: &Grad) {
         Adam::step(self, model, grad);

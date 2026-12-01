@@ -130,12 +130,24 @@ impl ModelReport<'_> {
         let throughput = pretty(t.avg_throughput.max(0.0).round() as usize);
         write_field(f, "Mode", if t.qat { "QAT" } else { "F32" })?;
         write_field(f, "Epochs", pretty(t.epochs))?;
+        if let Some(best) = t.best_epoch {
+            write_field(f, "Best Epoch", pretty(best))?;
+        }
         write_field(
             f,
             "Duration",
             format_args!("{:.2?} ({throughput} samples/s)", t.duration),
         )?;
-        write_field(f, "Final Loss", pretty(t.final_loss))
+        let loss_label = if t.best_epoch.is_some() {
+            "Best Loss"
+        } else {
+            "Final Loss"
+        };
+        write_field(f, loss_label, pretty(t.final_loss))?;
+        if let Some(vl) = t.val_loss {
+            write_field(f, "Val Loss", pretty(vl))?;
+        }
+        Ok(())
     }
 
     fn fmt_accuracy(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

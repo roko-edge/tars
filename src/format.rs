@@ -1,6 +1,6 @@
 use std::fmt;
 
-pub const RULE_WIDTH: usize = 97;
+pub const RULE_WIDTH: usize = 120;
 
 pub trait Pretty: Copy {
     fn fmt_pretty(self, f: &mut fmt::Formatter<'_>) -> fmt::Result;

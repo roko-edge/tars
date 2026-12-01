@@ -52,6 +52,9 @@ impl Optimizer for BGD {
     fn lr(&self) -> f32 {
         self.lr
     }
+    fn set_lr(&mut self, lr: f32) {
+        self.lr = lr;
+    }
     fn step(&mut self, model: &mut Sequential, grad: &Grad) {
         BGD::step(self, model, grad);
     }

@@ -335,6 +335,14 @@ where
             tensor
         }
     }
+    pub fn copy_into(&self, dst: &mut Self) {
+        assert_eq!(self.shape, dst.shape, "shape mismatch in copy_into");
+        if let (Some(src_s), Some(dst_s)) = (self.as_slice(), dst.as_mut_slice()) {
+            dst_s.clone_from_slice(src_s);
+        } else {
+            *dst = self.make_contiguous();
+        }
+    }
 }
 
 // Numerical operations

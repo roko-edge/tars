@@ -190,6 +190,21 @@ impl Sequential {
         }
     }
 
+    pub fn copy_into(&self, other: &mut Sequential) {
+        assert_eq!(
+            self.modules.len(),
+            other.modules.len(),
+            "model topology mismatch in copy_into"
+        );
+        for (m, dst_m) in self.modules.iter().zip(other.modules.iter_mut()) {
+            match (m, dst_m) {
+                (AnyModule::Linear(src_l), AnyModule::Linear(dst_l)) => src_l.copy_into(dst_l),
+                (AnyModule::Activation(_), AnyModule::Activation(_)) => {}
+                _ => panic!("layer type mismatch in copy_into"),
+            }
+        }
+    }
+
     pub fn sparsity(&self, scales: &[f32]) -> (f32, Vec<f32>) {
         let mut sparsities = Vec::with_capacity(scales.len());
         let mut total_zeros = 0;
@@ -217,16 +232,20 @@ impl Sequential {
 
     // argmax/hardmax algorithm
     pub fn evaluate_accuracy(&self, dataset: &[Data]) -> f32 {
+        if dataset.is_empty() {
+            return 0.0;
+        }
         let mut correct = 0;
 
         for sample in dataset {
             let pred = self.forward(&sample.input);
+            let out_len = pred.numel();
 
-            let pred_digit = (0..10)
+            let pred_digit = (0..out_len)
                 .max_by(|&a, &b| pred.get(&[a]).total_cmp(&pred.get(&[b])))
                 .unwrap();
 
-            let target_digit = (0..10)
+            let target_digit = (0..out_len)
                 .max_by(|&a, &b| sample.target.get(&[a]).total_cmp(&sample.target.get(&[b])))
                 .unwrap();
 

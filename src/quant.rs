@@ -1,7 +1,7 @@
 use crate::tensor::ternary_tensor::T3;
 
 const EPS: f32 = 1e-7;
-const THRESHOLD_FACTOR: f32 = 0.9999999;
+const THRESHOLD_FACTOR: f32 = 0.5;
 
 #[inline]
 fn threshold(w0: f32) -> f32 {
