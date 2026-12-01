@@ -14,7 +14,7 @@ remains a release gate.
 | `src/pe.sv` | Ternary processing element: conditional add/subtract accumulate into a signed 64-bit accumulator, negation at 33 bits before extension |
 | `src/epilogue.sv` | Per-neuron post-processing: 96-bit $W_0$ product, arithmetic shift by 24, two saturations, bias, activation |
 | `src/layer_engine.sv` | Single-layer engine: `IDLE`/`RUN`/`WRITE` FSM driving one `pe` and one `epilogue`, with the linear weight-stream pointer (rule R1) |
-| `src/npu.sv` | Per-network wrapper: two `layer_engine` instances chained into an MLP (defaults 784→64→10); see "What is `npu.sv`?" below |
+| `src/npu.sv` | Per-network wrapper: two `layer_engine` instances chained into an MLP (committed default 784→64→10; working-tree default 784→128→10); see "What is `npu.sv`?" below |
 | `tests/tb.sv` | Legacy single-layer smoke test with waveform output and displayed results |
 | `tests/tb_core.sv` | Tier 1 self-checking tests with hand-calculated results |
 | `tests/tb_parity.sv` | Tier 2 assembled MNIST-sized comparison bench |
@@ -28,13 +28,15 @@ remains a release gate.
 `layer_engine` blocks and wires them into one MLP:
 
 ```text
-start ──► u_l0 (784→64, RELU) ──l0_done──► u_l1 (64→10, IDENTITY) ──► done
+start ──► u_l0 (784→128, RELU) ──l0_done──► u_l1 (128→10, IDENTITY) ──► done
              ▲                                  ▲
           l0_w, l0_b, l0_w0                  l1_w, l1_b, l1_w0
 ```
 
-The default parameters shape the MNIST release network ($784 \to 64 \to 10$).
-Elaboration parameters change the dimensions of this two-layer topology.
+The committed default parameters shape $784 \to 64 \to 10$; the working tree
+changes them to the v0.1.0 release target, $784 \to 128 \to 10$. Rerun the
+release gates against that change. Elaboration parameters change the dimensions
+of this two-layer topology.
 Weights, biases, scales, and activation selections arrive over ports. The
 `done` pulse of layer 0 starts layer 1. [Handshake contract](../docs/engineering/PROTOCOL.md)
 
@@ -123,7 +125,7 @@ Section 5:
 | Tier | Scope | Golden source | State |
 |---|---|---|---|
 | ① `tb_core` | Ternary primitives and the assembled wrapper | Hand-computed values in the testbench | Implemented under `make test-core` / `make test` |
-| ② `tb_parity` | Assembled `npu` wrapper (`H = 128` in bench; `784 → 64 → 10` release target) | Q8.24 expectations from `forward_q8_24` in `target.mem` | Exact comparator (`got !== exp`) implemented; passes `1000/1000` words at `H = 128` against `examples/mnist.rs` output (`H = 64` release alignment [PENDING]) |
+| ② `tb_parity` | Assembled `npu` wrapper (`H = 128` in bench; v0.1.0 target `784 → 128 → 10`) | Q8.24 expectations from `forward_q8_24` in `target.mem` | Exact comparator (`got !== exp`) implemented; previously passed `1000/1000` words at `H = 128` against `examples/mnist.rs` output; rerun lint and parity on the working-tree RTL change |
 | ③ `tb_shell` | Programmable top: sequencer, memories, I/O | System-level golden + `program.mem` | Deferred to v0.1.1 (LOG-008) |
 
 Tier 1 runs one two-layer inference and checks both output words against

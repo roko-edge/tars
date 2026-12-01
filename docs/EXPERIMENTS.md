@@ -54,9 +54,9 @@ ten-class one-hot targets. It trains `784 → 128 → 10` with `Adam::w` (`lr = 
 QAT enabled (`Trainer::with_qat(true)`), and batch size `512` for `50` epochs,
 then builds a `ModelReport` evaluating latent `f32` accuracy, scaled ternary
 projection accuracy, per-layer/total sparsity, and model memory footprint on
-`data.eval`. Note that while the release contract targets `784 → 64 → 10` with
-`BGD`, the current MNIST example uses `784 → 128 → 10` with `Adam::w`, both
-`ModelReport` accuracies are still evaluated in `Tensor<f32>` arithmetic, and
+`data.eval`. The release target is `784 → 128 → 10`; the current example uses
+that topology with AdamW (`Adam::w`), the release reference optimizer. Both
+`ModelReport` accuracies are evaluated in `Tensor<f32>` arithmetic, and
 `Sequential::evaluate_accuracy` currently hardcodes 10-class `(0..10)` argmax;
 release scoring additionally requires evaluating all `data.eval` samples through
 the Q8.24 integer reference (`forward_q8_24`) and generalizing
@@ -243,7 +243,7 @@ env OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 
 | Scope | Workload and units |
 | --- | --- |
-| Matrix kernels | Start at batch 32 with the first affine layer of the development model. Time `[32,784] × [784,128]`, `[128,32] × [32,784]`, and `[32,128] × [128,784]` in forward, weight-gradient and input-gradient layouts respectively. Run the other layers and repeat with the release model `784 → 64 → 10`. Keep transposes as views where the API permits and account for any explicit packing. Report time per call and, optionally, `2 × M × N × K / elapsed_seconds` for a product of `[M,K]` and `[K,N]`. |
+| Matrix kernels | Start at batch 32 with the first affine layer of the development model. Time `[32,784] × [784,128]`, `[128,32] × [32,784]`, and `[32,128] × [128,784]` in forward, weight-gradient and input-gradient layouts respectively. Run the other layer of the release model `784 → 128 → 10`. Keep transposes as views where the API permits and account for any explicit packing. Report time per call and, optionally, `2 × M × N × K / elapsed_seconds` for a product of `[M,K]` and `[K,N]`. |
 | Ready-model inference | Measure the affine and activation chain with input and weights already loaded. Report batch-1 latency and batch-32 throughput. If rank-1 input takes a different kernel, record it separately from a rank-2 batch of one. |
 | Dense float training | Use shared initial parameters and preloaded batches. Time forward, cross-entropy, backward and one matched optimizer update. Request the same gradients and use the same loss reduction and optimizer hyperparameters. Check one-step logits, loss, gradients and parameter updates with a declared float tolerance before timing. Report milliseconds per batch and images per second. |
 | QAT and deployment | Compare QAT steps when all paths implement the same effective weights and gradient rule. Measure bit-exact ternary inference on one fixed exported artifact as its own workload. |

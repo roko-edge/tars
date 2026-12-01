@@ -2,7 +2,7 @@ module npu
   import npu_pkg::*;
 #(
     parameter int IN  = 784,
-    parameter int H   = 64,
+    parameter int H   = 128,
     parameter int OUT = 10
 
 ) (

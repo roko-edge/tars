@@ -63,6 +63,7 @@ The `model/` container is deferred until a non-sequential topology exists (Secti
 
 ### 2.3 Respective NPU Hardware (`npu/`)
 - Multi-cycle **Layer Engine FSM** in SystemVerilog capable of processing $784 \to H \to 10$ layer shapes.
+- The v0.1.0 MNIST release topology is $784 \to 128 \to 10$; the NPU wrapper parameters must match this shape.
 - **Ternary-only release engine:** 2-bit dense ternary weights with conditional add/sub/zero accumulation, a Q8.24 activation substrate, and the per-layer scale $W_0$ applied in the epilogue before the bias. The dense Q8.24 weight mode is not implemented in the release engine; the single-layer Q8.24 prototype was replaced in the source tree by the ternary engine (October 2026) and is retained in repository history as the development substrate and as the synthesis baseline for resource and energy comparisons (maintainer decision, October 2026).
 - Layer-descriptor modes are reserved: `mode = 0` (dense Q8.24, unused), `mode = 1` (dense ternary, release), `mode = 2` (zero-skipping, v0.2.0), `mode = 3` (int8, future phase).
 - Signed 64-bit accumulator for the full ternary dot product. The epilogue
@@ -135,13 +136,13 @@ To ensure v0.1.0 abstractions seamlessly scale to CNNs, Closed-Form Continuous (
 
 | Version | Scope |
 |---|---|
-| **v0.1.0** | MNIST with the f32 reference model ($\ge 95\%$) and the ternary release gate ($> 90\%$ on the bit-exact path); ternary-only NPU engine with bit-exact parity; exporter formats: Q8.24 serialization and dense ternary (`mode = 1`); visualization (Section 3) and research logging (Section 4). |
+| **v0.1.0** | MNIST $784 \to 128 \to 10$ with the f32 reference model ($\ge 95\%$) and the ternary release gate ($> 90\%$ on the bit-exact path); ternary-only NPU engine with bit-exact parity; exporter formats: Q8.24 serialization and dense ternary (`mode = 1`); visualization (Section 3) and research logging (Section 4). |
 | **v0.1.1** | Programmable top with a sequencer, `program.mem` and activation banks, per LOG-008. |
 | **v0.2.0** | `mode = 2` zero-skipping ternary inference ([`research/LOG-006`](research/LOG-006-ternary_zero_skipping_encoding.md)), admitted under the compatibility rules of LOG-007, Section 2.4. The int8 (`I8`/`mode = 3`) capability may enter this phase, with embedded and microcontroller inference as its prospective consumer. |
 | **v0.3.0** | GPU training via cubecl (Vulkan) with custom ternary kernels, per [`engineering/FUTURE_TARGETS.md`](../engineering/FUTURE_TARGETS.md). The device dimension remains compile-time and feature-gated; the golden reference stays CPU-deterministic. |
 | **v1.0+** | Architectural expansion era (Section 5): CNNs, CfC networks, Neural ODEs, DAG topologies, arbitrary-rank tensors, and an operation-level autodiff engine. |
 
-The optimizer of record for v0.1.0 is BGD; Adam is admissible but is not required by any gate.
+AdamW (`Adam::w`) is the reference optimizer for the v0.1.0 MNIST baseline.
 
 ### 6.2 Terminology
 
