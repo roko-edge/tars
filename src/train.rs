@@ -1,12 +1,14 @@
 mod checkpoint;
 mod log;
 pub mod schedule;
+use crate::Decision;
 use crate::Loss;
 use crate::Module;
 use crate::Optimizer;
 use crate::backward_with_delta;
 use crate::data::*;
 use crate::sequential::*;
+use crate::tensor_core::Tensor;
 use checkpoint::{BestCheckpoint, BestMetric, split_fit_val};
 use log::EpochLogger;
 pub use schedule::*;
@@ -22,6 +24,7 @@ pub struct TrainSummary {
     pub qat: bool,
     pub best_epoch: Option<usize>,
     pub val_loss: Option<f32>,
+    pub val_acc: Option<f32>,
 }
 #[derive(Debug)]
 pub struct Trainer<'a, L: Loss, O: Optimizer> {
@@ -32,6 +35,7 @@ pub struct Trainer<'a, L: Loss, O: Optimizer> {
     checkpoint: Option<BestCheckpoint>,
     val_split: Option<f32>,
     val_data: Option<&'a [Data]>,
+    decision: Option<Box<dyn Decision>>,
     lr_schedule: Option<LrSchedule>,
     silent: bool,
     batch_size: usize,
@@ -48,6 +52,7 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
             val_split: None,
             val_data: None,
             checkpoint: None,
+            decision: None,
             lr_schedule: None,
             silent: false,
             batch_size: 1024,
@@ -71,6 +76,12 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
         } else {
             self.checkpoint = None;
         }
+        self
+    }
+    pub fn restore_best_by(mut self, decision: impl Decision + 'static) -> Self {
+        self.decision = Some(Box::new(decision));
+        self.checkpoint
+            .get_or_insert_with(|| BestCheckpoint::new(self.model));
         self
     }
     pub fn val_split(mut self, ratio: f32) -> Self {
@@ -147,24 +158,50 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
         (epoch_loss_sum / processed_samples as f64, processed_samples)
     }
 
-    fn eval_loss(&mut self, data: &[Data], scales: &mut Vec<f32>) -> f32 {
-        assert!(!data.is_empty(), "eval_loss dataset cannot be empty");
+    fn eval_metrics(
+        &mut self,
+        data: &[Data],
+        scales: &mut Vec<f32>,
+    ) -> (f32, Option<(usize, usize)>) {
+        assert!(!data.is_empty(), "eval dataset cannot be empty");
         let eval_model: &Sequential = if let Some(effective_model) = self.qat_model.as_mut() {
             self.model.quantize_into(effective_model, scales);
             effective_model
         } else {
             self.model
         };
+        let decision = self.decision.as_deref();
         let mut loss_sum = 0.0f64;
         let mut total = 0usize;
+        let mut correct = 0usize;
         for chunk in data.chunks(self.batch_size.max(1)) {
             let batch = Batch::from_samples(chunk);
             let preds = eval_model.forward(&batch.input);
             let batch_loss = self.loss_fn.forward(&preds, &batch.target);
             loss_sum += batch_loss as f64 * chunk.len() as f64;
             total += chunk.len();
+            if let Some(dec) = decision {
+                let out_sz = preds.shape()[1];
+                let contig;
+                let slice = match preds.as_slice() {
+                    Some(s) => s,
+                    None => {
+                        contig = preds.make_contiguous();
+                        contig.as_slice().expect("contiguous eval predictions")
+                    }
+                };
+                for (row, sample) in slice.chunks_exact(out_sz).zip(chunk.iter()) {
+                    let row_tensor = Tensor::from_slice(row, vec![out_sz]);
+                    if dec.is_correct(&row_tensor, &sample.target) {
+                        correct += 1;
+                    }
+                }
+            }
         }
-        (loss_sum / total as f64) as f32
+        (
+            (loss_sum / total as f64) as f32,
+            decision.map(|_| (correct, total)),
+        )
     }
 
     pub fn fit(&mut self, train_dataset: &[Data], epochs: usize) -> TrainSummary {
@@ -181,23 +218,48 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
         let base_lr = self.optimizer.lr();
         let mut final_loss = 0.0;
         let mut val_loss = None;
+        let mut val_acc = None;
         for i in 1..=epochs {
             if let Some(schedule) = self.lr_schedule {
                 self.optimizer.set_lr(schedule.at(base_lr, i, epochs));
             }
             let (avg_loss, processed_samples) = self.train_epoch(&mut loader, &mut scales);
             final_loss = avg_loss as f32;
-            val_loss = (!val_data.is_empty()).then(|| self.eval_loss(val_data, &mut scales));
-            let checkpoint_loss = val_loss.or_else(|| {
-                self.checkpoint
-                    .is_some()
-                    .then(|| self.eval_loss(fit_data, &mut scales))
-            });
-            if let (Some(cp), Some(loss)) = (self.checkpoint.as_mut(), checkpoint_loss) {
-                cp.update(self.model, BestMetric { epoch: i, loss });
+            let (val_loss_now, val_acc_now) = if !val_data.is_empty() {
+                let (vl, va) = self.eval_metrics(val_data, &mut scales);
+                (Some(vl), va)
+            } else {
+                (None, None)
+            };
+            val_loss = val_loss_now;
+            val_acc = val_acc_now.map(|(c, t)| (c as f32 / t as f32) * 100.0);
+            let checkpoint_metric = match (val_loss_now, val_acc_now) {
+                (Some(loss), acc) => Some((loss, acc)),
+                (None, _) if self.checkpoint.is_some() => {
+                    Some(self.eval_metrics(fit_data, &mut scales))
+                }
+                _ => None,
+            };
+            if let (Some(cp), Some((loss, acc))) = (self.checkpoint.as_mut(), checkpoint_metric) {
+                cp.update(
+                    self.model,
+                    BestMetric {
+                        epoch: i,
+                        loss,
+                        acc,
+                    },
+                );
             }
             let best_record = self.checkpoint.as_ref().and_then(BestCheckpoint::best);
-            logger.epoch(self, i, processed_samples, avg_loss, val_loss, best_record);
+            logger.epoch(
+                self,
+                i,
+                processed_samples,
+                avg_loss,
+                val_loss,
+                val_acc,
+                best_record,
+            );
         }
 
         let restored = self
@@ -207,6 +269,7 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
         if let Some(record) = restored {
             if val_loss.is_some() {
                 val_loss = Some(record.loss);
+                val_acc = record.acc_pct();
             } else {
                 final_loss = record.loss;
             }
@@ -223,6 +286,7 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
             qat: self.qat_model.is_some(),
             best_epoch: restored.map(|r| r.epoch),
             val_loss,
+            val_acc,
         }
     }
 }
