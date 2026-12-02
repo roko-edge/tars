@@ -17,3 +17,5 @@ pub use quant::*;
 pub use report::*;
 pub use tensor::*;
 pub use train::*;
+pub mod decision;
+pub use decision::*;
