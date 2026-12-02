@@ -1,5 +1,5 @@
 use crate::format::{begin_section, pretty, write_banner, write_field, write_rule};
-use crate::{AnyModule, Data, Sequential, TrainSummary};
+use crate::{AnyModule, Data, Decision, Sequential, TrainSummary};
 use std::fmt;
 
 #[derive(Debug, Clone)]
@@ -88,14 +88,14 @@ impl<'a> ModelReport<'a> {
         self
     }
 
-    pub fn with_accuracy(mut self, dataset: &[Data]) -> Self {
-        self.f32_accuracy = Some(self.model.evaluate_accuracy(dataset));
+    pub fn with_accuracy(mut self, dataset: &[Data], decision: &impl Decision) -> Self {
+        self.f32_accuracy = Some(self.model.evaluate_accuracy(dataset, decision));
         self
     }
 
-    pub fn with_ternary_accuracy(mut self, dataset: &[Data]) -> Self {
+    pub fn with_ternary_accuracy(mut self, dataset: &[Data], decision: &impl Decision) -> Self {
         let q = self.ensure_quantized();
-        q.accuracy = Some(q.model.evaluate_accuracy(dataset));
+        q.accuracy = Some(q.model.evaluate_accuracy(dataset, decision));
         self
     }
 

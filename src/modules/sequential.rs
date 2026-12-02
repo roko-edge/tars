@@ -3,6 +3,7 @@ use rand::rngs::ChaCha8Rng;
 
 use crate::Activation;
 use crate::AnyModule;
+use crate::Decision;
 use crate::Linear;
 use crate::Module;
 use crate::data::Data;
@@ -215,25 +216,19 @@ impl Sequential {
         (s_total, sparsities)
     }
 
-    // argmax/hardmax algorithm
-    pub fn evaluate_accuracy(&self, dataset: &[Data]) -> f32 {
-        let mut correct = 0;
+    pub fn evaluate_accuracy(&self, dataset: &[Data], decision: &impl Decision) -> f32 {
+        assert!(
+            !dataset.is_empty(),
+            "cannot evaluate accurary on a empty dataset!"
+        );
 
-        for sample in dataset {
-            let pred = self.forward(&sample.input);
-
-            let pred_digit = (0..10)
-                .max_by(|&a, &b| pred.get(&[a]).total_cmp(&pred.get(&[b])))
-                .unwrap();
-
-            let target_digit = (0..10)
-                .max_by(|&a, &b| sample.target.get(&[a]).total_cmp(&sample.target.get(&[b])))
-                .unwrap();
-
-            if pred_digit == target_digit {
-                correct += 1;
-            }
-        }
+        let correct = dataset
+            .iter()
+            .filter(|sample| {
+                let pred = self.forward(&sample.input);
+                decision.is_correct(&pred, &sample.target)
+            })
+            .count();
 
         (correct as f32 / dataset.len() as f32) * 100.0
     }

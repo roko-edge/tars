@@ -35,8 +35,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let report = ModelReport::new(&model)
         .with_train(summary)
         .with_size()
-        .with_accuracy(&data.eval)
-        .with_ternary_accuracy(&data.eval)
+        .with_accuracy(&data.eval, &Hardmax)
+        .with_ternary_accuracy(&data.eval, &Hardmax)
         .with_sparsity();
 
     println!("{report}");
