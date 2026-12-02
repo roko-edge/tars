@@ -1,14 +1,22 @@
+use rand::SeedableRng;
+use rand::rngs::ChaCha8Rng;
+
 use crate::Activation;
 use crate::AnyModule;
+use crate::Decision;
 use crate::Linear;
 use crate::Module;
 use crate::data::Data;
 use crate::tensor_core::Tensor;
 
+pub const DEFAULT_INIT_SEED: u64 = 67;
+
 #[derive(Clone, Debug)]
 pub struct Sequential {
     pub modules: Vec<AnyModule>,
     input_size: usize,
+    init_seed: u64,
+    rng_word_pos: u128,
 }
 
 #[derive(Clone, Debug)]
@@ -50,34 +58,47 @@ impl ForwardCache {
 
 impl Sequential {
     pub fn new(input_size: usize, prox_size: usize) -> Self {
+        Self::with_seed(input_size, prox_size, DEFAULT_INIT_SEED)
+    }
+
+    pub fn with_seed(input_size: usize, prox_size: usize, seed: u64) -> Self {
         assert_ne!(input_size, 0);
         assert_ne!(prox_size, 0);
-        let mut initial_modules = Vec::new();
-        let linear = Linear::random(input_size, prox_size);
-        initial_modules.push(AnyModule::Linear(linear));
+
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let linear = Linear::random_with_rng(input_size, prox_size, &mut rng);
 
         Self {
-            modules: initial_modules,
+            modules: vec![AnyModule::Linear(linear)],
             input_size: prox_size,
+            init_seed: seed,
+            rng_word_pos: rng.get_word_pos(),
         }
+    }
+
+    pub fn init_seed(&self) -> u64 {
+        self.init_seed
     }
 
     pub fn linear(mut self, output_size: usize) -> Self {
         assert_ne!(output_size, 0);
-        let linear = Linear::random(self.input_size, output_size);
+
+        let mut rng = ChaCha8Rng::seed_from_u64(self.init_seed);
+        rng.set_word_pos(self.rng_word_pos);
+
+        let linear = Linear::random_with_rng(self.input_size, output_size, &mut rng);
         self.modules.push(AnyModule::Linear(linear));
         self.input_size = output_size;
+        self.rng_word_pos = rng.get_word_pos();
         self
     }
 
     pub fn relu(mut self) -> Self {
-        //TODO: apply random function in previous linear
         self.modules.push(AnyModule::Activation(Activation::Relu));
         self
     }
 
     pub fn sigmoid(mut self) -> Self {
-        //TODO: apply random function in previous linear
         self.modules
             .push(AnyModule::Activation(Activation::Sigmoid));
         self
@@ -114,6 +135,7 @@ impl Sequential {
             })
             .sum()
     }
+
     pub fn zeros_like(&self) -> Self {
         let modules = self
             .modules
@@ -123,14 +145,19 @@ impl Sequential {
                 AnyModule::Activation(a) => AnyModule::Activation(*a),
             })
             .collect();
+
         Self {
             modules,
             input_size: self.input_size,
+            init_seed: self.init_seed,
+            rng_word_pos: self.rng_word_pos,
         }
     }
+
     pub fn quantize(&self) -> (Sequential, Vec<f32>) {
         let mut out = self.clone();
         let mut scales = Vec::new();
+
         for m in &mut out.modules {
             match m {
                 AnyModule::Linear(l) => {
@@ -144,12 +171,14 @@ impl Sequential {
         }
         (out, scales)
     }
+
     pub fn quantize_into(&self, other: &mut Sequential, scales: &mut Vec<f32>) {
         assert_eq!(
             self.modules.len(),
             other.modules.len(),
             "model topology mismatch in quantize_into"
         );
+
         scales.clear();
         for (m, t_m) in self.modules.iter().zip(other.modules.iter_mut()) {
             match (m, t_m) {
@@ -162,11 +191,27 @@ impl Sequential {
         }
     }
 
+    pub fn copy_into(&self, other: &mut Sequential) {
+        assert_eq!(
+            self.modules.len(),
+            other.modules.len(),
+            "model topology mismatch in copy_into"
+        );
+        for (m, dst_m) in self.modules.iter().zip(other.modules.iter_mut()) {
+            match (m, dst_m) {
+                (AnyModule::Linear(src_l), AnyModule::Linear(dst_l)) => src_l.copy_into(dst_l),
+                (AnyModule::Activation(_), AnyModule::Activation(_)) => {}
+                _ => panic!("layer type mismatch in copy_into"),
+            }
+        }
+    }
+
     pub fn sparsity(&self, scales: &[f32]) -> (f32, Vec<f32>) {
         let mut sparsities = Vec::with_capacity(scales.len());
         let mut total_zeros = 0;
         let mut total_weights = 0;
         let mut pos = 0;
+
         for m in &self.modules {
             if let AnyModule::Linear(l) = m {
                 let (zeros, s0) = l.sparsity(scales[pos]);
@@ -176,33 +221,29 @@ impl Sequential {
                 pos += 1;
             }
         }
+
         let s_total = if total_weights == 0 {
             0.0
         } else {
             total_zeros as f32 / total_weights as f32
         };
+
         (s_total, sparsities)
     }
 
-    // argmax/hardmax algorithm
-    pub fn evaluate_accuracy(&self, dataset: &[Data]) -> f32 {
-        let mut correct = 0;
+    pub fn evaluate_accuracy(&self, dataset: &[Data], decision: &impl Decision) -> f32 {
+        assert!(
+            !dataset.is_empty(),
+            "cannot evaluate accurary on a empty dataset!"
+        );
 
-        for sample in dataset {
-            let pred = self.forward(&sample.input);
-
-            let pred_digit = (0..10)
-                .max_by(|&a, &b| pred.get(&[a]).total_cmp(&pred.get(&[b])))
-                .unwrap();
-
-            let target_digit = (0..10)
-                .max_by(|&a, &b| sample.target.get(&[a]).total_cmp(&sample.target.get(&[b])))
-                .unwrap();
-
-            if pred_digit == target_digit {
-                correct += 1;
-            }
-        }
+        let correct = dataset
+            .iter()
+            .filter(|sample| {
+                let pred = self.forward(&sample.input);
+                decision.is_correct(&pred, &sample.target)
+            })
+            .count();
 
         (correct as f32 / dataset.len() as f32) * 100.0
     }
@@ -217,5 +258,22 @@ impl Module for Sequential {
         }
 
         output
+    }
+}
+
+impl std::fmt::Display for Sequential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut sep = "";
+
+        for module in &self.modules {
+            match module {
+                AnyModule::Linear(l) => write!(f, "{sep}Linear({}, {})", l.in_sz, l.out_sz)?,
+                AnyModule::Activation(Activation::Relu) => write!(f, "{sep}ReLU")?,
+                AnyModule::Activation(Activation::Sigmoid) => write!(f, "{sep}Sigmoid")?,
+            }
+            sep = " -> ";
+        }
+
+        Ok(())
     }
 }

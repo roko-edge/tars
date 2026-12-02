@@ -3,7 +3,6 @@ use crate::AnyModule;
 use crate::ForwardCache;
 use crate::Loss;
 use crate::Sequential;
-use crate::act_functions::*;
 use crate::tensor_core::{MatMul, Tensor};
 
 #[derive(Clone, Debug)]
@@ -23,51 +22,92 @@ pub fn backward(
     target: &Tensor<f32>,
     loss: &dyn Loss,
 ) -> Grad {
-    let pred = cache.output();
-    let mut delta = loss.backward(pred, target);
+    let delta = loss.backward(cache.output(), target);
+    backward_with_delta(model, cache, delta)
+}
 
-    let b = pred.shape()[0];
+pub fn backward_with_delta(
+    model: &Sequential,
+    cache: &ForwardCache,
+    mut delta: Tensor<f32>,
+) -> Grad {
+    assert_eq!(
+        model.modules.len() + 1,
+        cache.len(),
+        "cache size is not correct"
+    );
+    assert_eq!(
+        delta.shape(),
+        cache.output().shape(),
+        "shape of delta and cache output doesn't match"
+    );
 
     let mut grad = Grad {
-        modules: model
-            .modules
-            .iter()
-            .map(|m| match m {
-                AnyModule::Linear(l) => Some(LinearGrad {
-                    weights: Tensor::zeros(vec![l.out_sz, l.in_sz]),
-                    bias: Tensor::zeros(vec![l.out_sz]),
-                }),
-                AnyModule::Activation(_) => None,
-            })
-            .collect(),
+        modules: vec![None; model.modules.len()],
     };
 
     for m in (0..model.modules.len()).rev() {
         match &model.modules[m] {
             AnyModule::Linear(linear) => {
-                let a_prev = cache.module_input(m);
-                let dw = delta.transpose(0, 1).matmul(a_prev);
+                let z_tensor = cache.module_input(m);
+                let dw = delta.transpose(0, 1).matmul(z_tensor);
 
-                // Fazer: Implementar um método de add entre tensores que suporte as operações [B,out] + [out] para operações com min-batches com o bias, pra ficar só uma linha
-                let mut db = Tensor::zeros(vec![linear.out_sz]);
-                for i in 0..b {
-                    for o in 0..linear.out_sz {
-                        db.set(&[o], db.get(&[o]) + delta.get(&[i, o]));
+                let delta_temp;
+                let delta_slice = if let Some(s) = delta.as_slice() {
+                    s
+                } else {
+                    delta_temp = delta.make_contiguous();
+                    delta_temp.as_slice().unwrap()
+                };
+
+                let mut db_data = vec![0.0f32; linear.out_sz];
+                for row in delta_slice.chunks_exact(linear.out_sz) {
+                    for (acc, &val) in db_data.iter_mut().zip(row.iter()) {
+                        *acc += val;
                     }
                 }
+
                 grad.modules[m] = Some(LinearGrad {
                     weights: dw,
-                    bias: db,
+                    bias: Tensor::from_vec(db_data, vec![linear.out_sz]),
                 });
-                delta = delta.matmul(&linear.weights);
+
+                if m > 0 {
+                    delta = delta.matmul(&linear.weights);
+                }
             }
 
             AnyModule::Activation(activation) => {
-                let deriv = match activation {
-                    Activation::Relu => cache.module_input(m).map(relu_deriv_from_z),
-                    Activation::Sigmoid => cache.module_output(m).map(sigmoidf_deriv_from_a),
+                if !delta.is_contiguous() {
+                    delta = delta.make_contiguous()
                 };
-                delta = delta.mul(&deriv);
+
+                let d_slice = delta.as_mut_slice().unwrap();
+
+                let a_tensor = cache.module_output(m);
+                let a_temp;
+                let a_slice = if let Some(s) = a_tensor.as_slice() {
+                    s
+                } else {
+                    a_temp = a_tensor.make_contiguous();
+                    a_temp.as_slice().unwrap()
+                };
+
+                match activation {
+                    Activation::Relu => {
+                        for (d, &z) in d_slice.iter_mut().zip(a_slice.iter()) {
+                            if z <= 0.0 {
+                                *d = 0.0;
+                            }
+                        }
+                    }
+
+                    Activation::Sigmoid => {
+                        for (d, &a) in d_slice.iter_mut().zip(a_slice.iter()) {
+                            *d *= a * (1.0 - a);
+                        }
+                    }
+                }
             }
         }
     }

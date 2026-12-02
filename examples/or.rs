@@ -10,7 +10,7 @@ fn main() {
 
     let mut model = Sequential::new(2, 1).sigmoid();
     let optimizer = Adam::new(&model, 3.0);
-    let epochs = 100;
+    let epochs = 5000;
     let summary = Trainer::new(&mut model, optimizer, MSE)
         .batch_size(4)
         .log_every(epochs / 20)

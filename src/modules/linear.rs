@@ -45,7 +45,11 @@ impl Linear {
 
     pub fn random(in_sz: usize, out_sz: usize) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(67);
-        let weights_random = random_mat(&mut rng, in_sz, out_sz);
+        Self::random_with_rng(in_sz, out_sz, &mut rng)
+    }
+
+    pub fn random_with_rng(in_sz: usize, out_sz: usize, rng: &mut ChaCha8Rng) -> Self {
+        let weights_random = random_mat(rng, in_sz, out_sz);
 
         let weights = Tensor::from_vec(
             weights_random.into_iter().flatten().collect(),
@@ -61,6 +65,7 @@ impl Linear {
             bias,
         }
     }
+
     fn with_contiguous_weights<R>(&self, f: impl FnOnce(&[f32]) -> R) -> R {
         match self.weights.as_slice() {
             Some(s) => f(s),
@@ -97,11 +102,7 @@ impl Linear {
             "output size mismatch in quantize_into"
         );
 
-        if let (Some(src_b), Some(dst_b)) = (self.bias.as_slice(), other.bias.as_mut_slice()) {
-            dst_b.copy_from_slice(src_b);
-        } else {
-            other.bias = self.bias.make_contiguous();
-        }
+        self.bias.copy_into(&mut other.bias);
 
         if let (Some(src_w), Some(dst_w)) = (self.weights.as_slice(), other.weights.as_mut_slice())
         {
@@ -111,6 +112,16 @@ impl Linear {
             other.weights = q.weights;
             w0
         }
+    }
+
+    pub fn copy_into(&self, other: &mut Self) {
+        assert_eq!(self.in_sz, other.in_sz, "input size mismatch in copy_into");
+        assert_eq!(
+            self.out_sz, other.out_sz,
+            "output size mismatch in copy_into"
+        );
+        self.weights.copy_into(&mut other.weights);
+        self.bias.copy_into(&mut other.bias);
     }
     pub fn sparsity(&self, w0: f32) -> (usize, f32) {
         self.with_contiguous_weights(|slice| {
@@ -128,18 +139,28 @@ impl Module for Linear {
             1 => {
                 let mut out = self.weights.matvec(input);
                 out.add_mut(&self.bias);
-
                 out
             }
             2 => {
                 let mut out = input.matmul(&self.weights.transpose(0, 1));
-                let dim1 = out.shape()[0];
-                let dim2 = out.shape()[1];
 
-                for b in 0..dim1 {
-                    for o in 0..dim2 {
-                        let v = out.get(&[b, o]) + self.bias.get(&[o]);
-                        out.set(&[b, o], v);
+                if !out.is_contiguous() {
+                    out = out.make_contiguous();
+                }
+                let out_slice = out.as_mut_slice().unwrap();
+
+                let bias_temp;
+
+                let bias_slice = if let Some(s) = self.bias.as_slice() {
+                    s
+                } else {
+                    bias_temp = self.bias.make_contiguous();
+                    bias_temp.as_slice().unwrap()
+                };
+
+                for row in out_slice.chunks_exact_mut(self.out_sz) {
+                    for (o, &b) in row.iter_mut().zip(bias_slice) {
+                        *o += b;
                     }
                 }
                 out

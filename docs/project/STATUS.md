@@ -3,7 +3,7 @@
 **Document type:** Project status record. User instructions are maintained in
 [`docs/`](../README.md).
 
-The training and runner entries reflect source inspection on 2026-11-25.
+The training, export, and RTL entries reflect source inspection on 2026-12-01.
 The command table describes available entry points.
 The delivery plan ties release evidence to its tested revision.
 [Delivery plan](V0_DELIVERY_PLAN.md) · [Status update workflow](DOCUMENTATION_AUDIT.md#what-should-reach-the-public-main-branch)
@@ -12,16 +12,16 @@ The delivery plan ties release evidence to its tested revision.
 
 ## State in Ten Lines
 
-1. `Trainer::fit` runs float training and exposes a QAT mode over `Tensor<f32>`. [Training API](../API.md#3-training-operations)
+1. `Trainer::fit` runs float training and exposes QAT, validation split/data, learning-rate schedules, and best-checkpoint restoration over `Tensor<f32>`. [Training API](../API.md#3-training-operations)
 2. The NPU release engine uses dense 2-bit ternary weights, conditional add/subtract, a 64-bit accumulator, and a per-neuron epilogue with one scale $W_0$ per layer.
 3. The ternary encoding is $v = b_0 - b_1$ ($00=0, 01=+1, 10=-1, 11=0$). The canonical encoder emits `00` for zero. [Encoding contract](../engineering/specs/QUANT.md#2-canonical-hardware-code-serialization)
-4. RTL is organised in three layers: primitives (`t3_dec`, `pe`, `epilogue`), the single-layer engine (`layer_engine`), and a per-network wrapper (`npu.sv`, 784→64→10 by default).
+4. RTL is organised in three layers: primitives (`t3_dec`, `pe`, `epilogue`), the single-layer engine (`layer_engine`), and a per-network wrapper (`npu.sv`). Both `npu.sv` and the v0.1.0 release target use `784 → 128 → 10` (`H = 128`).
 5. CI runs RTL lint and `test-core`. The default `make test` runs the Tier 1 assertions.
-6. Tier 2 (`tb_parity`) loads memory files for the assembled wrapper. The independent Rust reference and exact word comparator remain [PENDING].
-7. Dense ternary weight export (`wt.mem`) and per-layer scales (`w0.mem`) are implemented in `src/export.rs` (PR #30); checked-in legacy `npu/data/` files remain retained for `tb.sv`.
+6. Tier 2 (`tb_parity`) enforces exact word comparison (`got !== exp`) against Q8.24 expectations from `forward_q8_24` in `src/export.rs`; the recorded run passed `1000/1000` words on the 100-sample `784 → 128 → 10` MNIST fixture. Scoring all 10,000 test samples in Q8.24 remains [PENDING].
+7. Dense ternary weight export (`wt.mem`), per-layer scales (`w0.mem`), Q8.24 biases (`bias.mem`), and Q8.24 inference fixtures (`activations.mem`, `target.mem`) are implemented in `src/export.rs`; generated `npu/data/*.mem` files are untracked and ignored by `.gitignore`.
 8. The manual wrapper is the v0.1.0 assembly. The programmable top is scheduled for v0.1.1. [Scope decision](research/LOG-008-v0_governance_and_release_decisions.md#2-maintainer-decisions-november-2026)
-9. Release target: MNIST $784 \to 64 \to 10$ bit-exact against the Rust model, ternary accuracy $> 90\%$; tag v0.1.0.
-10. The MNIST example (`examples/mnist.rs`) runs with QAT enabled, reports training summary, `f32` and ternary projection accuracy on the official test split, sparsity, and footprint via `ModelReport`, and exports `.mem` artifacts under `npu/data/`. [Experiment behavior](../EXPERIMENTS.md#selection-and-execution)
+9. Release target: MNIST $784 \to 128 \to 10$ bit-exact against the Rust integer model, ternary accuracy $> 90\%$; tag v0.1.0.
+10. The MNIST example (`examples/mnist.rs`) runs `784 → 128 → 10` with QAT, `Adam::w`, cosine LR schedule, 10% validation split, and best-checkpoint restoration, reports `ModelReport` on `test_data`, and exports `.mem` artifacts under `npu/data/`. [Experiment behavior](../EXPERIMENTS.md#selection-and-execution)
 
 ---
 
@@ -29,17 +29,18 @@ The delivery plan ties release evidence to its tested revision.
 
 | Component | Status | Implementation Details |
 |---|---|---|
-| Sequential Model | Implemented | `Sequential` stores `Vec<AnyModule>`; implements forward caching, `.quantize()` extracting layer-wise scales $W_0$, `.zeros_like()` / `.quantize_into()` for buffer-reused QAT, single-pass `.sparsity()`, and 10-class `.evaluate_accuracy()` |
-| Dense Layer | Implemented | `Linear` uses contiguous `Tensor<f32>` weights and `Tensor<f32>` biases (PR #26); implements slice-based `.quantize()` (PR #30), in-place `.quantize_into()`, and `.sparsity()` |
+| Sequential Model | Implemented | `Sequential` stores `Vec<AnyModule>` with a cross-layer advancing `ChaCha8Rng` stream (`rng_word_pos`), forward caching, `.quantize()`, `.zeros_like()` / `.quantize_into()`, single-pass `.sparsity()`, and `.evaluate_accuracy()` (`0..pred.numel()` argmax) |
+| Dense Layer | Implemented | `Linear` uses contiguous `Tensor<f32>` weights and `Tensor<f32>` biases (slice-based batch bias broadcast via `chunks_exact_mut`), `.quantize()`, in-place `.quantize_into()`, and `.sparsity()` |
 | Activations | Implemented | ReLU and Sigmoid modules |
-| Tensor Core | Implemented | Typed `Tensor<T>` with strided geometry and copy-on-write storage. The float backend uses `Arc<Vec<f32>>` with slice-optimized `MatMul` and `matvec`. The experimental T3 backend packs 32 trits per `u64` |
-| Loss Function | [CONFLICT] | MSE and SoftmaxCE implement `Loss`. SoftmaxCE forward clamps probabilities while its backward uses the unclamped gradient |
-| Analytical Backpropagation | [CONFLICT] | The free `backward` function traverses `ForwardCache` in reverse and uses the selected loss's output gradient. The module-local composition contract remains open. |
-| Finite-Difference Gradient | [PENDING] | The current source tree has no `num_grad` implementation or full-model finite-difference verification |
-| Optimizer | Implemented | `BGD` and `Adam` update float parameters. The MNIST runner uses Adam while the release baseline specifies BGD |
+| Tensor Core | Partial | Typed `Tensor<T>` with strided geometry and copy-on-write storage. The float backend uses `Arc<Vec<f32>>` with slice-optimized `MatMul` and `matvec`; element-wise `map`, `map_mut`, `add`/`sub`/`mul`/`div`, and `outer` still use `.get()`/`.set()` without dense slice fast-paths. The experimental T3 backend packs 32 trits per `u64` |
+| Loss Function | Implemented | `MSE` and `SoftmaxCE` implement `Loss`. `SoftmaxCE` uses max-shifted log-sum-exp consistently across `forward`, `backward`, and fused `forward_and_backward` (`tests/loss_tests.rs` passing); `MSE` still uses element-wise `.get()`/`.set()` |
+| Analytical Backpropagation | [CONFLICT] | `backward` and `backward_with_delta` in `src/optim/grad.rs` traverse `ForwardCache` in reverse using slice `db` reduction and skipping layer-0 input gradient propagation. The required module-local `Module::backward` with recursive composition remains to be implemented |
+| Finite-Difference Gradient | Implemented | `tests/grad_check.rs` verifies multilayer `Sigmoid`/`MSE`, 3-layer mixed `BGD`, and `ReLU`/`SoftmaxCE` analytical vs numerical gradients ($\epsilon \le 10^{-4}$); all 3 integration tests pass |
+| Optimizer | Implemented | `BGD` and `Adam` (`Adam::new`, `Adam::w`, `with_weight_decay`, `Optimizer::set_lr`) update float parameters on contiguous slices. The MNIST runner uses AdamW (`Adam::w`), the release reference optimizer |
+| Training Loop & Schedules | Implemented | `Trainer` supports `with_qat`, `silent`, `batch_size` (default `1024`), `log_every`, `val_split`, `val_data`, `restore_best`, and `lr_schedule` (`LrSchedule::Cosine`, `LrSchedule::Step`), returning `TrainSummary` with `best_epoch` and `val_loss` |
 | Examples & Reporting | Implemented | Standalone examples in `examples/{or, xor, mnist}.rs` use `DatasetSplit`, `Trainer`, and `ModelReport`; `ModelReport` formats training summary, accuracies, sparsity, and footprint. [Experiment behavior](../EXPERIMENTS.md#selection-and-execution) |
-| Fixed-Point & Ternary Export | Partial | `export_quantized_model` writes dense 2-bit ternary codes (`wt.mem`), Q8.24 scales (`w0.mem`), and Q8.24 biases (`bias.mem`). `export_inference` writes inputs and float-derived expected outputs under `npu/data/` |
-| QAT and fixed-point reference | [PENDING] | The library trainer can select QAT. The independent Q8.24 evaluator and release verification of the STE remain open. |
+| Fixed-Point & Ternary Export | Partial | `export_quantized_model` writes `wt.mem`, `w0.mem`, and `bias.mem`. `export_inference` writes Q8.24 inputs (`activations.mem`) and `forward_q8_24` integer-reference outputs (`target.mem`). `to_q8_24` truncates toward zero, `forward_q8_24` panics on `Sigmoid`, and exporters do not validate the release RTL dimensions (`H = 128`) |
+| QAT and fixed-point reference | Partial | `Trainer` QAT, `forward_q8_24` in `src/export.rs`, `npu.sv` (`H = 128`), and exact Tier 2 `tb_parity` (`1000/1000` words on `784 → 128 → 10`) are implemented and verified; scoring all 10,000 `test_data` samples via `forward_q8_24` and closing STE/quantizer rules remain [PENDING] |
 
 The Rust implementation uses contiguous `Tensor<f32>` storage and matrix multiplication. Analytical backpropagation operates through `ForwardCache`. Quantization maps latent weights to ternary states scaled by layer-wise $W_0$.
 
@@ -61,7 +62,7 @@ graph helpers under `src/view/` sit outside the public module tree.
 | Processing Element | Implemented | `pe.sv` in `npu/src/` conditionally adds or subtracts the signed 32-bit Q8.24 activation into a signed 64-bit accumulator; negation is evaluated at 33 bits before extension |
 | Epilogue | Implemented | `epilogue.sv` in `npu/src/` computes the 96-bit $\mathrm{acc} \cdot W_0$ product, the arithmetic shift by 24 (floor), the two saturations, the bias, and the activation (`RELU`; `IDENTITY` fallback) |
 | Layer Engine | Implemented | `layer_engine.sv` in `npu/src/`: `IDLE`/`RUN`/`WRITE` FSM, sequential computation of `OUT` outputs from `IN` activations, linear weight-stream pointer (rule R1), instantiating one `pe` and one `epilogue`; `done` is a one-cycle registered pulse |
-| Network Wrapper | Implemented | `npu.sv` chains two `layer_engine` instances through `u_l0.done`. The wrapper defaults to $784 \to 64 \to 10$. Tier 1 exercises it with small inputs and fixed expectations, and Tier 2 supplies the MNIST shape. |
+| Network Wrapper | Implemented | `npu.sv` chains two `layer_engine` instances through `u_l0.done` with default $784 \to 128 \to 10$ (`H = 128`), matching the v0.1.0 release target (`make lint`, `make test-core`, and `make test-parity` verified) |
 | Shared Package | Implemented | `npu_pkg.sv` in `npu/src/` declares `activation_t` (`IDENTITY`, `RELU`; `SIGMOID` reserved), `state_t` (`IDLE`, `RUN`, `WRITE`), and the `Q8_24_MAX`/`Q8_24_MIN` constants |
 | Layer Dimensions | Parameterized | Each engine uses elaboration parameters `IN` and `OUT`. Runtime shape registers belong to the programmable top in v0.1.1. |
 | Internal Storage | Refactored | Activation, weight, and bias arrays are explicit top-level ports driven by the testbench (`$readmemh` into testbench-level arrays) |
@@ -78,11 +79,11 @@ graph helpers under `src/view/` sit outside the public module tree.
 | `cargo build --lib --examples` | Available | Compiles the Rust library and all runnable examples |
 | `cargo run --release --example mnist` | Available | Trains MNIST with QAT, prints `ModelReport` on `test_data`, and exports `.mem` artifacts |
 | `cargo run --example or` / `xor` | Available | Trains OR/XOR with `Adam`/`MSE` and prints `ModelReport` plus truth-table outputs |
-| `cargo test` | Available | Runs the Rust unit and integration suites. CI invokes this command. |
-| `make sim` (from `npu/`) | Available | Runs legacy smoke simulation (`tests/tb.sv`, prints results, dumps waveforms to `build/dump.vcd`). Uses `-Wno-fatal` |
+| `cargo test` | Available | Runs 32 tests across library unit tests (`3`) and integration suites (`grad_check`: `3`, `loss_tests`: `6`, `math_tests`: `5`, `tensor_tests`: `15`). CI invokes this command. |
+| `make sim` (from `npu/`) | Available (requires `data/weights.mem`) | Runs legacy smoke simulation (`tests/tb.sv`, prints results, dumps waveforms to `build/dump.vcd`). Uses `-Wno-fatal`; `data/weights.mem` is no longer tracked or emitted by `export_quantized_model` |
 | `make test` / `make all` | Available | Executes Tier 1 testbench `test-core` (`tests/tb_core.sv`) and propagates its exit status |
 | `make test-core` | Available | Compiles and executes `tests/tb_core.sv` in `build/core/tb_core_sim`; asserts deterministic hand-calculated Q8.24 outputs |
-| `make test-parity` | Available | Runs `tb_parity.sv`. The comparator allows a one-LSB difference and loads `target.mem`, which the current exporter fills with float-derived predictions |
+| `make test-parity` | Available (requires generated `data/*.mem`) | Runs `tests/tb_parity.sv` (`H = 128`, 100 samples) with exact word comparison (`got !== exp`) against Q8.24 `target.mem` generated by `examples/mnist.rs`; banner still prints `50.816 weights` |
 | `make wave` | Available | Runs GTKWave against `build/dump.vcd` generated from simulation |
 | `make lint` | Available | Runs `verilator --lint-only -Wall --top-module npu -f files.f` over the wrapper, engines, and primitives |
 | `make clean` | Available | Cleans NPU build outputs |
@@ -91,10 +92,11 @@ graph helpers under `src/view/` sit outside the public module tree.
 
 ## Known Technical Limitations
 
-1. **Testbench Self-Checking (Tier 1 vs Tier 2):** Tier 1 core assertions run through `make test`. The Tier 2 bench is present. Exact comparison with the independent Rust integer reference remains the release gate.
-2. **Q8.24 Rounding Strategy:** Rust export (`src/export.rs`) truncates toward zero (`as i32`), while the NPU epilogue reduces the 96-bit $W_0$ product with an arithmetic right shift (floor toward negative infinity, `npu/src/epilogue.sv`). The golden model must replicate the floor semantics for bit-exact parity; neither side uses round-half-to-even.
+1. **Testbench Self-Checking (Tier 1 vs Tier 2) and Topology Alignment:** Tier 1 core assertions run through `make test`. Tier 2 (`tb_parity.sv`) enforces exact Q8.24 comparison (`got !== exp`) and passes `1000/1000` words on the `784 → 128 → 10` MNIST fixture emitted by `examples/mnist.rs`, matching `npu.sv` (`H = 128`).
+2. **Q8.24 Rounding Strategy:** Rust export (`src/export.rs`) truncates toward zero (`as i32`), while the NPU epilogue and `forward_q8_24` reduce the 96-bit $W_0$ product with an arithmetic right shift (floor toward negative infinity, `npu/src/epilogue.sv`). `to_q8_24` still truncates external floats toward zero rather than using round-half-to-even.
 3. **Vector Tensor Storage (Resolved in PR #26):** Linear layers and backward passes have migrated to contiguous `Tensor<f32>` storage and matrix multiplication (`matmul`), eliminating `Vec<Vec<f32>>` in model execution. Residual legacy vector dependencies in `export.rs` have been updated to the tensor access interface.
-4. **Gradient Verification:** The release gate requires finite differences on the float graph. Verify the loss reduction and both weight and bias gradients on a deterministic multilayer fixture. [Delivery plan](V0_DELIVERY_PLAN.md#22-how-do-we-restore-trustworthy-training-pending)
-5. **Artifact Integration:** The training runner leaves hardware export inactive. The exporter writes parameter and inference files. Topology and activation selectors are supplied by the assembled wrapper and its consumer. `export_inference` writes float-derived predictions to `target.mem`. The independent Q8.24 reference must supply release expectations.
-6. **Determinism:** The initializer advances a seeded generator within each layer and restarts from a fixed seed for every layer. The batch loader maintains its own epoch seed. A configured initialization stream across layers remains pending.
-7. **RTL Activation Unit:** The activation unit implements ReLU only; `SIGMOID` is declared in `npu_pkg::activation_t` as reserved and falls through to the identity path, so selecting it routes the saturated sum unchanged. The sigmoid output layer of the built-in experiments has no hardware equivalent under the current sources, and the testbench must keep `act_fn != SIGMOID` until it is implemented.
+4. **Gradient Verification (Unit/Integration Closed):** `tests/grad_check.rs` verifies analytical weight and bias gradients against finite differences ($\epsilon \le 10^{-4}$) on multilayer `Sigmoid`/`MSE`, 3-layer mixed `BGD`, and `ReLU`/`SoftmaxCE` fixtures. Separate QAT/STE step fixture verification remains [PENDING].
+5. **Artifact Integration and Held-Out Integer Scoring:** `export_inference` writes Q8.24 expectations via `forward_q8_24` to `target.mem` (`100` samples in `examples/mnist.rs`), and generated `npu/data/*.mem` files are ignored by `.gitignore`. `ModelReport::with_ternary_accuracy` still evaluates projected `Tensor<f32>` weights rather than `forward_q8_24` across all `10,000` `test_data` samples, and exporters do not validate RTL elaboration parameters (`H = 64` vs `128`).
+6. **Determinism:** `Sequential` advances `ChaCha8Rng` word position across layers via `rng_word_pos` (verified by `tests/math_tests.rs`). `DataMiniBatches` increments its epoch offset from seed `42` inside `Trainer::fit`; configuring the shuffle seed on `Trainer` remains [PENDING].
+7. **RTL Activation Unit:** The activation unit implements ReLU only; `SIGMOID` is declared in `npu_pkg::activation_t` as reserved and falls through to the identity path (`forward_q8_24` panics with `unimplemented!` on `Sigmoid`), so testbenches must keep `act_fn != SIGMOID` until it is implemented.
+8. **Remaining CPU Performance & Evaluation Gaps:** `MSE::forward`/`backward` still use `.get()`/`.set()`, `tensor_core.rs` element-wise operations (`map`, `map_mut`, `add`/`sub`/`mul`/`div`, `outer`, `matvec`) lack dense slice fast-paths, `DataMiniBatches::iter_epoch` allocates fresh batch vectors per step, `MatMul` tiling/SIMD/threading is deferred beyond v0.1.0, and `Sequential::evaluate_accuracy` still performs per-sample `argmax` evaluation without batched forward passes, `Decision` rules, or statistical confidence/McNemar reporting.

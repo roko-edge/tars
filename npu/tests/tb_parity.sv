@@ -3,7 +3,7 @@ module tb_parity;
   import npu_pkg::*;
 
   localparam int IN = 784;
-  localparam int H = 64;
+  localparam int H = 128;
   localparam int OUT = 10;
   localparam int SAMPLES = 100;
 
@@ -43,20 +43,14 @@ module tb_parity;
 
   task automatic check(input string nome, input logic signed [31:0] got,
                        input logic signed [31:0] exp);
-    logic signed [31:0] diff;
-    diff = (got > exp) ? (got - exp) : (exp - got);
-
-    if (diff > 32'sh1) begin
-      $fatal(1, "%s: ERROR in parity! got %h, expected %h (diff: %d)", nome, got, exp, diff);
-    end else begin
-      $display("PASS %s (got %h, expected %h)", nome, got, exp);
+    if (got !== exp) begin
+      $fatal(1, "%s: ERROR in parity! got %h, expected %h", nome, got, exp);
     end
   endtask
-
   always #5 clk = ~clk;
 
   initial begin
-    #100_000_000 $fatal(1, "timeout: NPU is too slow in inference");
+    #200_000_000 $fatal(1, "timeout: NPU is too slow in inference");
   end
 
   initial begin
@@ -88,23 +82,23 @@ module tb_parity;
     $display("=== [TIER 2 PARITY] MNIST inference in NPU is running (50.816 weights) ===");
 
     for (int s = 0; s < SAMPLES; s++) begin
+      int ok;
+      ok = 0;
       for (int i = 0; i < IN; i++) begin
         a[i] = mem_act[s*IN+i];
       end
-
       @(posedge clk);
       start = 1;
       @(posedge clk);
       start = 0;
-
       do @(posedge clk); while (!done);
-
       for (int o = 0; o < OUT; o++) begin
         check($sformatf("mnist_sample_%0d_digit_%0d", s, o), result[o], mem_exp[s*OUT+o]);
+        ok++;
       end
+      $display("PASS sample %3d/%0d (%0d/%0d)", s + 1, SAMPLES, ok, OUT);
     end
-
-    $display("=== tb_parity: SUCCESS! NPU parity with the rust results verified ! ===");
+    $display("=== tb_parity: SUCCESS! %0d/%0d words exact ===", SAMPLES * OUT, SAMPLES * OUT);
     $finish;
   end
 

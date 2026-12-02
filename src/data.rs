@@ -10,6 +10,7 @@ pub struct DatasetSplit {
     pub train: Vec<Data>,
     pub eval: Vec<Data>,
 }
+
 impl Data {
     pub fn new(input: &[f32], target: &[f32]) -> Self {
         Self {
@@ -25,7 +26,16 @@ pub struct Batch {
 }
 
 impl Batch {
-    fn from_samples(samples: &[Data]) -> Self {
+    fn push_tensor(dst: &mut Vec<f32>, t: &Tensor<f32>) {
+        if let Some(s) = t.as_slice() {
+            dst.extend_from_slice(s);
+        } else {
+            let temp = t.make_contiguous();
+            dst.extend_from_slice(temp.as_slice().unwrap());
+        }
+    }
+
+    pub(crate) fn from_samples(samples: &[Data]) -> Self {
         let b = samples.len();
         let in_sz = samples[0].input.shape()[0];
         let out_sz = samples[0].target.shape()[0];
@@ -34,20 +44,15 @@ impl Batch {
         let mut targets = Vec::with_capacity(b * out_sz);
 
         for sample in samples {
-            for j in 0..in_sz {
-                inputs.push(sample.input.get(&[j]));
-            }
-            for j in 0..out_sz {
-                targets.push(sample.target.get(&[j]));
-            }
+            Self::push_tensor(&mut inputs, &sample.input);
+            Self::push_tensor(&mut targets, &sample.target);
         }
 
         Self {
-            input: Tensor::from_vec(inputs.to_vec(), vec![b, in_sz]),
-            target: Tensor::from_vec(targets.to_vec(), vec![b, out_sz]),
+            input: Tensor::from_vec(inputs, vec![b, in_sz]),
+            target: Tensor::from_vec(targets, vec![b, out_sz]),
         }
     }
-
     pub fn len(&self) -> usize {
         self.input.shape()[0]
     }
@@ -100,27 +105,45 @@ impl DataMiniBatches {
     }
 
     pub fn iter_epoch(&mut self) -> impl Iterator<Item = Batch> + '_ {
-        let mut rng = XorRandomizer::new(self.seed.wrapping_add(self.epoch));
+        let seed = self.seed.wrapping_add(self.epoch);
+        let mut rng = XorRandomizer::new(if seed == 0 { 1 } else { seed });
         self.epoch += 1;
 
         let mut indices: Vec<usize> = (0..self.data.len()).collect();
-
-        for i in (1..self.data.len()).rev() {
+        for i in (1..indices.len()).rev() {
             let j = (rng.next_rng() as usize) % (i + 1);
             indices.swap(i, j);
         }
 
-        let chunks: Vec<Vec<usize>> = indices
-            .chunks(self.batch_size)
-            .map(|chunk| chunk.to_vec())
-            .collect();
-
         let data = &self.data;
+        let batch_size = self.batch_size;
+        let in_sz = data[0].input.shape()[0];
+        let out_sz = data[0].target.shape()[0];
+        let mut pos = 0;
 
-        chunks.into_iter().map(move |chunk| {
-            let samples: Vec<Data> = chunk.into_iter().map(|i| data[i].clone()).collect();
+        std::iter::from_fn(move || {
+            if pos >= indices.len() {
+                return None;
+            }
+            let end = (pos + batch_size).min(indices.len());
+            let b = end - pos;
 
-            Batch::from_samples(&samples)
+            let mut inputs = Vec::with_capacity(b * in_sz);
+            let mut targets = Vec::with_capacity(b * out_sz);
+
+            for &i in &indices[pos..end] {
+                let s = &data[i];
+                assert_eq!(s.input.shape(), &[in_sz]);
+                assert_eq!(s.target.shape(), &[out_sz]);
+                Batch::push_tensor(&mut inputs, &s.input);
+                Batch::push_tensor(&mut targets, &s.target);
+            }
+            pos = end;
+
+            Some(Batch {
+                input: Tensor::from_vec(inputs, vec![b, in_sz]),
+                target: Tensor::from_vec(targets, vec![b, out_sz]),
+            })
         })
     }
 }

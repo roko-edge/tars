@@ -11,8 +11,9 @@ inference samples. [Exporter](../../src/export.rs) · [Tier 2 bench](../../npu/t
 
 The MNIST example calls `export_quantized_model` on the quantized model and
 scales cached in `ModelReport`, then calls `export_inference` for evaluation-split
-sample indices `0..100`. That forward pass uses scaled ternary weights and float
-arithmetic. [MNIST example](../../examples/mnist.rs) · [Experiment behavior](../EXPERIMENTS.md#exports-and-constraints)
+sample indices `0..100`. That forward pass runs `forward_q8_24` over quantized
+ternary weights, Q8.24 scales, and Q8.24 biases using 64-bit PE accumulation
+and Q8.24 epilogue rescaling. [MNIST example](../../examples/mnist.rs) · [Experiment behavior](../EXPERIMENTS.md#exports-and-constraints)
 
 ## Which files does the current exporter write?
 
@@ -22,13 +23,14 @@ arithmetic. [MNIST example](../../examples/mnist.rs) · [Experiment behavior](..
 | `w0.mem` | `export_quantized_model` | One signed Q8.24 word per supplied scale, printed as eight hex digits. Supply one scale per affine layer in model order. | One scale for each Tier 2 layer |
 | `bias.mem` | `export_quantized_model` | One signed Q8.24 word per output neuron, printed as eight hex digits. Affine layers in model order, then output neuron order. | Tier 2 bias arrays |
 | `activations.mem` | `export_inference` | Signed Q8.24 inputs in sample order and then feature order. | Tier 2 inputs and legacy smoke inputs |
-| `target.mem` | `export_inference` | Signed Q8.24 words derived from the model's float predictions, in sample order and then output order. | Tier 2 development expectations |
+| `target.mem` | `export_inference` | Signed Q8.24 words produced by `forward_q8_24`, in sample order and then output order. | Tier 2 exact parity expectations |
 
 The canonical encoder emits `00` for zero, `01` for +1, and `10` for −1.
 The decoder also accepts `11` as zero. `to_q8_24` scales by $2^{24}$, truncates
 toward zero and saturates through the signed integer cast before preserving
-the word bits. The RTL epilogue instead uses an arithmetic right shift when
-rescaling the wide accumulator product. [Quantization encoding](specs/QUANT.md#2-canonical-hardware-code-serialization) ·
+the word bits. The RTL epilogue and `forward_q8_24` both use an arithmetic
+right shift (`>> 24`) with `sat_i32` saturations when rescaling the wide
+accumulator product. [Quantization encoding](specs/QUANT.md#2-canonical-hardware-code-serialization) ·
 [Q8.24 arithmetic](specs/ARITHMETIC_Q8_24.md)
 
 `export_quantized_model` uses the same scalar quantizer as `Linear::quantize` to
@@ -40,22 +42,28 @@ with the same encoding and order. The threshold and tie rules remain
 
 The legacy `tb.sv` smoke test reads `weights.mem`, `bias.mem` and
 `activations.mem` for a single affine layer with two inputs and one output.
-`weights.mem` contains older dense Q8.24 words. The smoke bench's 2-bit
-weight array keeps their low bits and the bench displays results without
-assertions. Treat its input files as a matched set. The two benches share
-the `bias.mem` and `activations.mem` names. The Tier 2 bench for 100 samples
-expects 50,816 weights, 2 scales, 74 biases, 78,400 inputs, and 1,000 expected
-outputs. [Legacy smoke bench](../../npu/tests/tb.sv) · [Tier 2 bench](../../npu/tests/tb_parity.sv)
+`weights.mem` contained older dense Q8.24 words; generated `npu/data/*.mem`
+files are now untracked and ignored by `.gitignore`, and `export_quantized_model`
+writes `wt.mem` rather than `weights.mem`, so `tb.sv` requires an externally
+supplied `weights.mem` fixture. The Tier 2 bench (`H = 128`) for 100 samples
+expects 101,632 weights, 2 scales, 138 biases, 78,400 inputs, and 1,000 expected
+outputs, matching `npu.sv` (`H = 128`) and the v0.1.0 target `784 → 128 → 10`.
+[Legacy smoke bench](../../npu/tests/tb.sv) · [Tier 2 bench](../../npu/tests/tb_parity.sv)
 
 ## What remains pending for release parity?
 
-- **[PENDING] Exact expectations.** The Tier 2 comparator currently allows
-  a one-LSB difference. Release expectations must come from the independent
-  Rust integer reference using the same encoded inputs, weights, scales and
-  biases. The release comparison requires equality of every output word.
-- **[PENDING] Artifact validation.** The exporter accepts scales by position
-  and uses fixed output paths. Validate the supplied model, file lengths and
-  fixture identity against the assembled wrapper before parity testing.
+- **[DECIDED / IMPLEMENTED]** `tb_parity.sv` enforces exact
+  word equality (`got !== exp`) against `forward_q8_24` expectations in
+  `target.mem`, passing `1000/1000` words on the `784 → 128 → 10` MNIST fixture
+  with `npu.sv` defaulting to `H = 128`.
+- **[DECIDED] Topology target.** The v0.1.0 release target is `784 → 128 → 10`,
+  matching `npu.sv` (`H = 128`), `tb_parity.sv`, and `examples/mnist.rs` (`lint`,
+  `test-core`, and `test-parity` verified).
+- **[PENDING] Artifact validation and separation.** `forward_q8_24` lives in
+  `src/export.rs` alongside `to_q8_24` and `to_t3`, `to_q8_24` truncates rather
+  than using ties-to-even, and exporters accept scales by position on fixed
+  `npu/data/` paths without validating layer dimensions against the assembled
+  wrapper.
 - **[DECIDED] Wrapper scope.** The v0.1.0 wrapper assembles two engines with
   elaboration-time dimensions. The files above contain parameter and
   inference data. `program.mem` and the programmable sequencer belong to
