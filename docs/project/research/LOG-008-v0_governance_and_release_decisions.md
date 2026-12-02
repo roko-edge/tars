@@ -30,4 +30,12 @@ As parallel development accelerates across the Rust tensor migration, hardware R
 
 ## 3. Authority and Confirmation
 
+### Amendment — MNIST Hidden Width (2026-12-01)
+
+The v0.1.0 release target is amended to use the `784 → 128 → 10` MNIST
+topology, matching the current training example, `npu.sv` (`H = 128`), and
+Tier 2 parity fixture. This supersedes the hidden width in Decision 5 above.
+Lint, Tier 1 (`test-core`), and Tier 2 (`test-parity`, `1000/1000` words
+exact) were verified on the `H = 128` revision.
+
 Confirmed by the maintainer (authoritative by governance model of 2026-10-30).

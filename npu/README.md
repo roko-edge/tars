@@ -14,7 +14,7 @@ remains a release gate.
 | `src/pe.sv` | Ternary processing element: conditional add/subtract accumulate into a signed 64-bit accumulator, negation at 33 bits before extension |
 | `src/epilogue.sv` | Per-neuron post-processing: 96-bit $W_0$ product, arithmetic shift by 24, two saturations, bias, activation |
 | `src/layer_engine.sv` | Single-layer engine: `IDLE`/`RUN`/`WRITE` FSM driving one `pe` and one `epilogue`, with the linear weight-stream pointer (rule R1) |
-| `src/npu.sv` | Per-network wrapper: two `layer_engine` instances chained into an MLP (defaults 784→64→10); see "What is `npu.sv`?" below |
+| `src/npu.sv` | Per-network wrapper: two `layer_engine` instances chained into an MLP (defaults 784→128→10); see "What is `npu.sv`?" below |
 | `tests/tb.sv` | Legacy single-layer smoke test with waveform output and displayed results |
 | `tests/tb_core.sv` | Tier 1 self-checking tests with hand-calculated results |
 | `tests/tb_parity.sv` | Tier 2 assembled MNIST-sized comparison bench |
@@ -28,12 +28,12 @@ remains a release gate.
 `layer_engine` blocks and wires them into one MLP:
 
 ```text
-start ──► u_l0 (784→64, RELU) ──l0_done──► u_l1 (64→10, IDENTITY) ──► done
+start ──► u_l0 (784→128, RELU) ──l0_done──► u_l1 (128→10, IDENTITY) ──► done
              ▲                                  ▲
           l0_w, l0_b, l0_w0                  l1_w, l1_b, l1_w0
 ```
 
-The default parameters shape the MNIST release network ($784 \to 64 \to 10$).
+The default parameters shape the v0.1.0 release target ($784 \to 128 \to 10$).
 Elaboration parameters change the dimensions of this two-layer topology.
 Weights, biases, scales, and activation selections arrive over ports. The
 `done` pulse of layer 0 starts layer 1. [Handshake contract](../docs/engineering/PROTOCOL.md)
@@ -123,7 +123,7 @@ Section 5:
 | Tier | Scope | Golden source | State |
 |---|---|---|---|
 | ① `tb_core` | Ternary primitives and the assembled wrapper | Hand-computed values in the testbench | Implemented under `make test-core` / `make test` |
-| ② `tb_parity` | Assembled `784 → 64 → 10` wrapper | Current development inputs and float-derived expectations. Release requires the independent Rust integer reference. | [PENDING] Bench and command exist. The comparator allows one LSB and must become an exact word comparison. |
+| ② `tb_parity` | Assembled `npu` wrapper (`H = 128`, `784 → 128 → 10`) | Q8.24 expectations from `forward_q8_24` in `target.mem` | Exact comparator (`got !== exp`) implemented; `make lint`, `make test-core`, and `make test-parity` (`1000/1000` words exact against generated `examples/mnist.rs` artifacts) verified on the `H = 128` wrapper |
 | ③ `tb_shell` | Programmable top: sequencer, memories, I/O | System-level golden + `program.mem` | Deferred to v0.1.1 (LOG-008) |
 
 Tier 1 runs one two-layer inference and checks both output words against
@@ -132,8 +132,9 @@ requests while busy are listed in the [protocol contract](../docs/engineering/PR
 
 ## Current Limitations
 
-- The legacy `weights.mem` contains dense Q8.24 words. The smoke bench reads
-  their low two bits into its ternary array. The assembled bench uses `wt.mem`.
+- Generated `npu/data/*.mem` artifacts are untracked and ignored by `.gitignore`.
+  The legacy smoke bench (`tb.sv`) reads `data/weights.mem`, which is no longer
+  checked in or emitted by `export_quantized_model` (which emits `wt.mem`).
   [Current and legacy artifacts](../docs/engineering/MEM_FORMAT.md)
 - `IN`, `H`, and `OUT` are elaboration parameters. Runtime shapes and the
   programmable sequencer are deferred to v0.1.1.

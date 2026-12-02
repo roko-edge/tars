@@ -191,6 +191,21 @@ impl Sequential {
         }
     }
 
+    pub fn copy_into(&self, other: &mut Sequential) {
+        assert_eq!(
+            self.modules.len(),
+            other.modules.len(),
+            "model topology mismatch in copy_into"
+        );
+        for (m, dst_m) in self.modules.iter().zip(other.modules.iter_mut()) {
+            match (m, dst_m) {
+                (AnyModule::Linear(src_l), AnyModule::Linear(dst_l)) => src_l.copy_into(dst_l),
+                (AnyModule::Activation(_), AnyModule::Activation(_)) => {}
+                _ => panic!("layer type mismatch in copy_into"),
+            }
+        }
+    }
+
     pub fn sparsity(&self, scales: &[f32]) -> (f32, Vec<f32>) {
         let mut sparsities = Vec::with_capacity(scales.len());
         let mut total_zeros = 0;

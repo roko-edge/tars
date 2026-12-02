@@ -10,6 +10,7 @@ pub struct DatasetSplit {
     pub train: Vec<Data>,
     pub eval: Vec<Data>,
 }
+
 impl Data {
     pub fn new(input: &[f32], target: &[f32]) -> Self {
         Self {
@@ -34,6 +35,24 @@ impl Batch {
         }
     }
 
+    pub(crate) fn from_samples(samples: &[Data]) -> Self {
+        let b = samples.len();
+        let in_sz = samples[0].input.shape()[0];
+        let out_sz = samples[0].target.shape()[0];
+
+        let mut inputs = Vec::with_capacity(b * in_sz);
+        let mut targets = Vec::with_capacity(b * out_sz);
+
+        for sample in samples {
+            Self::push_tensor(&mut inputs, &sample.input);
+            Self::push_tensor(&mut targets, &sample.target);
+        }
+
+        Self {
+            input: Tensor::from_vec(inputs, vec![b, in_sz]),
+            target: Tensor::from_vec(targets, vec![b, out_sz]),
+        }
+    }
     pub fn len(&self) -> usize {
         self.input.shape()[0]
     }

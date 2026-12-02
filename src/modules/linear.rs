@@ -102,11 +102,7 @@ impl Linear {
             "output size mismatch in quantize_into"
         );
 
-        if let (Some(src_b), Some(dst_b)) = (self.bias.as_slice(), other.bias.as_mut_slice()) {
-            dst_b.copy_from_slice(src_b);
-        } else {
-            other.bias = self.bias.make_contiguous();
-        }
+        self.bias.copy_into(&mut other.bias);
 
         if let (Some(src_w), Some(dst_w)) = (self.weights.as_slice(), other.weights.as_mut_slice())
         {
@@ -116,6 +112,16 @@ impl Linear {
             other.weights = q.weights;
             w0
         }
+    }
+
+    pub fn copy_into(&self, other: &mut Self) {
+        assert_eq!(self.in_sz, other.in_sz, "input size mismatch in copy_into");
+        assert_eq!(
+            self.out_sz, other.out_sz,
+            "output size mismatch in copy_into"
+        );
+        self.weights.copy_into(&mut other.weights);
+        self.bias.copy_into(&mut other.bias);
     }
     pub fn sparsity(&self, w0: f32) -> (usize, f32) {
         self.with_contiguous_weights(|slice| {
@@ -133,7 +139,6 @@ impl Module for Linear {
             1 => {
                 let mut out = self.weights.matvec(input);
                 out.add_mut(&self.bias);
-
                 out
             }
             2 => {
@@ -158,7 +163,6 @@ impl Module for Linear {
                         *o += b;
                     }
                 }
-
                 out
             }
             _ => {
