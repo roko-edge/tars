@@ -5,10 +5,24 @@ use crate::data::{Data, XorRandomizer};
 pub(super) struct BestMetric {
     pub(super) epoch: usize,
     pub(super) loss: f32,
+    pub(super) acc: Option<(usize, usize)>,
 }
 impl BestMetric {
+    pub(super) fn acc_pct(&self) -> Option<f32> {
+        self.acc
+            .map(|(correct, total)| (correct as f32 / total as f32) * 100.0)
+    }
     pub(super) fn is_better_than(self, prev: Option<Self>) -> bool {
-        self.loss.is_finite() && prev.is_none_or(|p| self.loss < p.loss)
+        if !self.loss.is_finite() {
+            return false;
+        }
+        let Some(p) = prev else {
+            return true;
+        };
+        match (self.acc, p.acc) {
+            (Some((c, _)), Some((pc, _))) if c != pc => c > pc,
+            _ => self.loss < p.loss,
+        }
     }
 }
 

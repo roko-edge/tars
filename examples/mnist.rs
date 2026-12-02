@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             warmup: 5,
         })
         .val_split(0.10)
-        .restore_best(true)
+        .restore_best_by(Hardmax)
         .fit(&data.train, epochs);
 
     let report = ModelReport::new(&model)

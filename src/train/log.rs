@@ -48,6 +48,7 @@ impl EpochLogger {
         samples: usize,
         avg_loss: f64,
         val_loss: Option<f32>,
+        val_acc: Option<f32>,
         best: Option<BestMetric>,
     ) {
         self.window_samples += samples;
@@ -71,8 +72,19 @@ impl EpochLogger {
         if let Some(vl) = val_loss {
             print!(" | Val Loss: {}", pretty(vl));
         }
+        if let Some(va) = val_acc {
+            print!(" | Val Acc: {va:.2}%");
+        }
         if let Some(record) = best {
-            print!(" | Best: #{} ({})", record.epoch, pretty(record.loss));
+            if let Some(ba) = record.acc_pct() {
+                print!(
+                    " | Best: #{} ({ba:.2}%, {})",
+                    record.epoch,
+                    pretty(record.loss)
+                );
+            } else {
+                print!(" | Best: #{} ({})", record.epoch, pretty(record.loss));
+            }
         }
         println!();
         self.window_start = Instant::now();
@@ -138,11 +150,19 @@ impl<'a, L: Loss + Debug, O: Optimizer> Trainer<'a, L, O> {
             pretty(avg_throughput.max(0.0).round() as usize)
         );
         if let Some(record) = best {
-            println!(
-                "Restored best model: Epoch {} (Loss: {})",
-                record.epoch,
-                pretty(record.loss)
-            );
+            if let Some(ba) = record.acc_pct() {
+                println!(
+                    "Restored best model: Epoch {} (Acc: {ba:.2}%, Loss: {})",
+                    record.epoch,
+                    pretty(record.loss)
+                );
+            } else {
+                println!(
+                    "Restored best model: Epoch {} (Loss: {})",
+                    record.epoch,
+                    pretty(record.loss)
+                );
+            }
         }
         print_rule("=");
         println!();

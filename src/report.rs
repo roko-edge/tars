@@ -147,6 +147,9 @@ impl ModelReport<'_> {
         if let Some(vl) = t.val_loss {
             write_field(f, "Val Loss", pretty(vl))?;
         }
+        if let Some(va) = t.val_acc {
+            write_field(f, "Val Acc", format_args!("{va:.2}%"))?;
+        }
         Ok(())
     }
 

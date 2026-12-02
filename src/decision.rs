@@ -1,6 +1,6 @@
 use crate::tensor_core::Tensor;
-
-pub trait Decision {
+use std::fmt::Debug;
+pub trait Decision: Debug {
     fn is_correct(&self, pred: &Tensor<f32>, target: &Tensor<f32>) -> bool;
 }
 
