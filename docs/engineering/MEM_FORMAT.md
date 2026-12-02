@@ -47,18 +47,18 @@ files are now untracked and ignored by `.gitignore`, and `export_quantized_model
 writes `wt.mem` rather than `weights.mem`, so `tb.sv` requires an externally
 supplied `weights.mem` fixture. The Tier 2 bench (`H = 128`) for 100 samples
 expects 101,632 weights, 2 scales, 138 biases, 78,400 inputs, and 1,000 expected
-outputs, matching the v0.1.0 target `784 → 128 → 10`. The committed `npu.sv`
-default is `H = 64`; the working tree changes it to `H = 128`, pending gate
-verification. [Legacy smoke bench](../../npu/tests/tb.sv) · [Tier 2 bench](../../npu/tests/tb_parity.sv)
+outputs, matching `npu.sv` (`H = 128`) and the v0.1.0 target `784 → 128 → 10`.
+[Legacy smoke bench](../../npu/tests/tb.sv) · [Tier 2 bench](../../npu/tests/tb_parity.sv)
 
 ## What remains pending for release parity?
 
-- **[DECIDED / IMPLEMENTED IN DEVELOPMENT]** `tb_parity.sv` enforces exact
+- **[DECIDED / IMPLEMENTED]** `tb_parity.sv` enforces exact
   word equality (`got !== exp`) against `forward_q8_24` expectations in
-  `target.mem`, passing `1000/1000` words on the `784 → 128 → 10` MNIST fixture.
+  `target.mem`, passing `1000/1000` words on the `784 → 128 → 10` MNIST fixture
+  with `npu.sv` defaulting to `H = 128`.
 - **[DECIDED] Topology target.** The v0.1.0 release target is `784 → 128 → 10`,
-  matching `tb_parity.sv` and `examples/mnist.rs`. The working tree changes the
-  `npu.sv` default to `H = 128`; verification on that revision remains pending.
+  matching `npu.sv` (`H = 128`), `tb_parity.sv`, and `examples/mnist.rs` (`lint`,
+  `test-core`, and `test-parity` verified).
 - **[PENDING] Artifact validation and separation.** `forward_q8_24` lives in
   `src/export.rs` alongside `to_q8_24` and `to_t3`, `to_q8_24` truncates rather
   than using ties-to-even, and exporters accept scales by position on fixed

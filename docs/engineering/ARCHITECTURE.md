@@ -63,9 +63,8 @@ visualization binary is currently built in `src/bin/`.
 ### What is `npu.sv`?
 
 `npu/src/npu.sv` is the **per-network wrapper**: a thin top that instantiates
-two `layer_engine` instances and wires them into one MLP. The committed default
-parameters shape $784 \to 64 \to 10$; the working tree changes them to the
-v0.1.0 release target, $784 \to 128 \to 10$. The topology is
+two `layer_engine` instances and wires them into one MLP. The default
+parameters shape the v0.1.0 release target ($784 \to 128 \to 10$). The topology is
 configuration (elaboration parameters plus the weight, bias, and
 $W_0$ ports), not code — a network with different dimensions is the same file
 with different parameters. The wrapper chains the layers through the handshake:
@@ -137,11 +136,9 @@ weights, scales, biases, and inference data. [Simulation commands](../../npu/REA
 `export_quantized_model` writes dense ternary weights and Q8.24 scales and biases.
 `export_inference` writes Q8.24 inputs and Q8.24 integer-reference predictions
 from `forward_q8_24`. `npu.sv` receives parameters through ports, and elaboration
-configures the layer dimensions (`tb_parity.sv` sets `H = 128` with exact word
-comparison `got !== exp`). The committed RTL default is `784 → 64 → 10`; the
-working tree changes it to the `784 → 128 → 10` release target. Rerunning the
-gates on that revision and scoring the full held-out test split in
-`forward_q8_24` remain open.
+configures the layer dimensions (`784 → 128 → 10` by default, matching
+`tb_parity.sv` with exact word comparison `got !== exp`). Scoring the full
+held-out test split in `forward_q8_24` remains open.
 [Artifact encoding and consumers](MEM_FORMAT.md) ·
 [Parity delivery plan](../project/V0_DELIVERY_PLAN.md#24-how-do-export-and-rtl-establish-exact-parity-pending)
 
@@ -156,7 +153,7 @@ re-enter the documentation.
 | Primitive (Layer 0) | A frozen building block with a golden-vector contract: `npu_pkg`, `t3_dec`, `pe`, `epilogue` | — |
 | Engine (Layer 1) | A computation unit built from primitives behind the `start`/`done` contract; today only `layer_engine` (dense ternary, `mode = 1`) | — |
 | Wrapper (Layer 2, current) | `npu.sv`: the per-network top that instantiates and chains engines for one specific network; topology is parameters and ports, not code | "the NPU", "top-level NPU" (ambiguous) |
-| Assembled NPU | The `npu.sv` wrapper for a specific network (committed default $784 \to 64 \to 10$; working-tree default and v0.1.0 target $784 \to 128 \to 10$); a synonym of *wrapper* used when contrasting with the programmable top | — |
+| Assembled NPU | The `npu.sv` wrapper for a specific network (default $784 \to 128 \to 10$, matching the v0.1.0 target); a synonym of *wrapper* used when contrasting with the programmable top | — |
 | Programmable top (Layer 2, target) | The sequencer + `program.mem` + activation banks (deferred to v0.1.1, LOG-008); will replace the wrapper's hand-wired chain | "shell" |
 | `layer_engine` | The single-layer engine: `IDLE`/`RUN`/`WRITE` FSM over one `pe` and one `epilogue` | "npu module" (pre-October 2026 name) |
 | Epilogue | The per-neuron post-processing block: 96-bit $W_0$ product, arithmetic shift by 24, two saturations, bias, activation | "post-op", "output stage" |

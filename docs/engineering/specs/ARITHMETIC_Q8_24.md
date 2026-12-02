@@ -138,12 +138,11 @@ layer engine by `npu/src/layer_engine.sv`.
   `export_inference` writes its outputs to `target.mem`. Decoupling it from
   `src/export.rs`, validating external `to_q8_24` rounding, and evaluating all
   10,000 test-split samples for held-out accuracy remain [PENDING].
-- **[IMPLEMENTED IN DEVELOPMENT] Comparator.** The Tier 2
+- **[IMPLEMENTED] Comparator.** The Tier 2
   bench loads `wt.mem`, `w0.mem`, `bias.mem`, `activations.mem`, and
   `target.mem` and enforces exact equality (`got !== exp`), passing
-  `1000/1000` words on `784 → 128 → 10`, which is the v0.1.0 release target.
-  The working tree changes the NPU wrapper default from `H = 64` to `H = 128`;
-  rerunning the gates on that revision remains open.
+  `1000/1000` words on `784 → 128 → 10`, matching the `npu.sv` (`H = 128`)
+  v0.1.0 release target (`lint`, `test-core`, and `test-parity` verified).
   [Current memory files](../MEM_FORMAT.md) · [Tier 2 bench](../../../npu/tests/tb_parity.sv)
 
 ---
