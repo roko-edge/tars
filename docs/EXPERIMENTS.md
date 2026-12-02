@@ -50,19 +50,17 @@ split (`train_data`, 60,000 samples) into `DatasetSplit::train` and the official
 test split (`test_data`, 10,000 samples) into `DatasetSplit::eval` with
 ten-class one-hot targets. It trains `784 → 128 → 10` with `Adam::w` (`lr = 0.002`,
 `weight_decay = 0.0002`), `LrSchedule::Cosine { min_lr: 5e-6, warmup: 5 }`,
-`val_split(0.10)` (54,000 train / 6,000 validation), `restore_best(true)`,
+`val_split(0.10)` (54,000 train / 6,000 validation), `restore_best_by(Hardmax)`,
 QAT enabled (`Trainer::with_qat(true)`), and batch size `512` for `50` epochs,
 then builds a `ModelReport` evaluating latent `f32` accuracy, scaled ternary
-projection accuracy, per-layer/total sparsity, and model memory footprint on
-`data.eval`. The release target is `784 → 128 → 10`; the current example uses
-that topology with AdamW (`Adam::w`), the release reference optimizer. Both
-`ModelReport` accuracies are evaluated in `Tensor<f32>` arithmetic, and
-`Sequential::evaluate_accuracy` currently hardcodes 10-class `(0..10)` argmax;
-release scoring additionally requires evaluating all `data.eval` samples through
-the Q8.24 integer reference (`forward_q8_24`) and generalizing
-`evaluate_accuracy` via `Decision` (which unblocks accuracy scoring on
+projection accuracy (`&Hardmax`), per-layer/total sparsity, and model memory
+footprint on `data.eval`. The release target is `784 → 128 → 10`; the current
+example uses that topology with AdamW (`Adam::w`), the release reference
+optimizer. Both `ModelReport` accuracies are evaluated in `Tensor<f32>`
+arithmetic via `Decision` (`Hardmax` in MNIST; `Threshold` is available for
 single-output examples like OR and XOR, which currently print truth-table
-predictions directly).
+predictions directly); release scoring additionally requires evaluating all
+`data.eval` samples through the Q8.24 integer reference (`forward_q8_24`).
 [MNIST example](../examples/mnist.rs) ·
 [Trainer defaults](API.md#3-training-operations) ·
 [Release evaluation](project/V0_DELIVERY_PLAN.md#231-how-do-we-keep-the-final-mnist-evaluation-independent-proposed)

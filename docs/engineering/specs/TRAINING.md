@@ -150,4 +150,4 @@ pub struct Hardmax;             // multi-class argmax (e.g., MNIST)
 pub struct Threshold(pub f32);  // single-output binary decision (e.g., OR, XOR)
 ```
 
-*Implementation status:* `Sequential::evaluate_accuracy(&self, dataset: &[Data]) -> f32` currently hardcodes a 10-class `argmax` loop. Generalizing it to accept `&impl Decision` (`Hardmax` / `Threshold`) is tracked as `[PENDING]` in [`ROADMAP.md`](../../project/ROADMAP.md#what-is-the-current-v010-work).
+*Implementation status:* `Decision`, `Hardmax`, and `Threshold` are implemented in `src/decision.rs`, and `Sequential::evaluate_accuracy(&self, dataset: &[Data], decision: &impl Decision)` / `ModelReport::with_accuracy` accept `&impl Decision` (PR #69). Changing those signatures to accept `impl Decision` by value (so callers pass `Hardmax` / `Threshold(0.5)` without `&`) and adding unit tests for `Decision` is assigned to Gustavo in [`ROADMAP.md`](../../project/ROADMAP.md#what-is-the-current-v010-work).
