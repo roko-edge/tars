@@ -43,17 +43,15 @@ where:
 - `round` is round-half-to-even (ties to even), matching IEEE-754 default rounding.
 - `clip_int32` clamps the value to $[-2^{31}, 2^{31} - 1]$ to prevent silent overflow.
 
-### 2.2 Current Deviation (Normative Warning)
+### 2.2 Encoding Rounding (Decided 2026-12-04)
 
-The existing `to_q8_24(x: f32) -> u32` implementation scales by $2^{24}$ and
-performs **truncation** through the Rust numeric cast.
-
-The `as` cast truncates toward zero. Until both the exporter and the NPU arithmetic
-specification agree on rounding mode, **truncation remains the normative behavior**
-for v1 of this contract. Any change requires updating this specification, `src/export.rs`,
-and the NPU RTL (`npu/src/epilogue.sv`, `npu/src/layer_engine.sv`) in the same
-revision (Engineering Invariant 4 of the ROADMAP). The ternary encoder in
-`src/export.rs` emits the dense codes defined in the
+The encoder rounds half to even, as Section 2.1 states. The current
+`to_q8_24(x: f32) -> u32` still truncates toward zero through the Rust numeric
+cast; replacing the cast with a ties-to-even rounding step and regenerating the
+artifacts is a release-candidate task. The change touches the exporter only:
+the RTL consumes the emitted words and never encodes floats, so no RTL revision
+is required. The saturating `as i32` cast realizes the `clip_int32` step. The
+ternary encoder in `src/export.rs` emits the dense codes defined in the
 [quantization specification](QUANT.md#2-canonical-hardware-code-serialization).
 
 ---

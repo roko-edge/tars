@@ -38,21 +38,27 @@ tars/
 │   └── view/                    # Graphviz topology & node activation visualization
 ```
 
-The `model/` container is deferred until a non-sequential topology exists (Section 6.1 and [`engineering/specs/MODEL_TRAIT.md`](../engineering/specs/MODEL_TRAIT.md)); manifest extraction is served by `Sequential` in the interim.
+The `model/` container is deferred until a non-sequential topology exists (Section 6.1 and [`engineering/specs/MODEL_TRAIT.md`](../engineering/specs/MODEL_TRAIT.md)); manifest extraction is served by `Sequential` in the interim. The tensor engine lives at `src/tensor/`, `view/` remains outside the public module tree, and `observe/` (observer trait, telemetry) and He initialization are future work outside v0.1.0 (decided 2026-12-04).
 
 ### 2.1 Complete Tensor Engine (`src/tensor/`)
-- Full N-dimensional contiguous and strided `Tensor` implementation with `Arc` storage.
-- Compile-time element types on `Tensor<T>` (`f32` in the current phase; `T3` in the v0.1.0 arc; `i8` deferred), with `DType` as the one-byte wire tag derived from the element type, matching [`engineering/specs/TENSOR.md`](../engineering/specs/TENSOR.md). Q8.24 is strictly a serialization format of the exporter and is not an element type.
-- Zero-copy view transformations: `slice`, `transpose`, `reshape`, `permute`.
-- Multidimensional NumPy-compliant broadcasting.
-- High-performance row-major matrix multiplication (`matmul`) for float tensors, and mixed-precision matrix multiplication for ternary weight tensors.
-- Axis reductions (`sum`, `mean`).
-- Copy-on-Write (COW) mutation semantics via `make_contiguous_mut`.
+
+**Decided 2026-12-04:** v0.1.0 ships the surface that the training, export, and
+evaluation paths consume. Operations outside it are deferred under the phase
+boundary of [`engineering/specs/TENSOR.md`](../engineering/specs/TENSOR.md),
+which owns their contract.
+
+- N-dimensional contiguous and strided `Tensor` implementation with `Arc` storage.
+- Compile-time element types on `Tensor<T>` (`f32` in the current phase; `T3` experimental; `i8` deferred), with `DType` as the one-byte wire tag derived from the element type, matching [`engineering/specs/TENSOR.md`](../engineering/specs/TENSOR.md). Q8.24 is strictly a serialization format of the exporter and is not an element type.
+- Metadata-only `transpose`, shared storage with copy-on-write mutation, and `make_contiguous` materialization.
+- Full-tensor reduction (`sum`); rank-zero and empty-extent behavior follows the tensor specification.
+- Row-major `matmul`, `matvec`, and `outer` for float tensors. The mixed-precision ternary product remains an inference option with no release consumer.
+- Element-wise `add`, `sub`, `mul`, `div`, `map`, and `map_mut`; stride-aware traversal and shape diagnostics are the WP-07 release cleanup.
+- **Deferred beyond v0.1.0:** `slice`, `reshape`, `permute`, multidimensional broadcasting, axis reductions, `mean`, and the packed `T3` consumer. Each receives its contract in the tensor specification before implementation.
 
 ### 2.2 Quantization & Ternary Engine (`src/quant/`)
 - **Q8.24 Fixed-Point Engine:** Quantization of continuous floats into signed 32-bit Q8.24 integers.
 - **Ternary Quantization Engine ($\{-1, 0, +1\}$):** Weight quantization mapping parameters to ternary states $\{-W_0, 0, +W_0\}$ with scaling factor $W_0$.
-- **Ternary Compute Operations:** Tensor-level mixed-precision dot products reducing continuous/fixed-point activations against ternary weights via conditional add/sub/zero accumulation.
+- **Ternary Compute Operations:** Tensor-level mixed-precision dot products reducing continuous/fixed-point activations against ternary weights via conditional add/sub/zero accumulation. The packed `T3` tensor and its mixed product are inference options (Section 2.1; LOG-008 Decision 4); the release path evaluates through the scalar encoder and the integer reference.
 - **Training Modes:** Training operates on latent `F32` master weights in all modes. The ternary training mode is quantization-aware: the forward pass evaluates against the quantized weight representation and the backward pass applies the straight-through estimator to the quantizer. Integer-only training is out of scope for v0.1.0.
 - **Quantization-Aware Export:** Export the layer manifest, dense ternary
   weight codes (`wt.mem`), one Q8.24 scale per layer (`w0.mem`), Q8.24
@@ -159,4 +165,4 @@ artifact stability, under the same rule as the reserved descriptor `mode = 3`.
 
 ### 6.3 Research Claim Discipline
 
-Published results must separate measured values, tool-derived estimates, and cited constants. Accuracy claims carry a 95% binomial confidence interval over the MNIST validation set and a paired comparison (McNemar) between the f32 and ternary classifiers over identical inputs. Energy figures are estimates: exact operation counts and cycle counts from simulation, synthesis reports under a declared flow, and per-operation energy classes cited from the literature. Cycle-count parity between dense modes must not be presented as a latency advantage of ternary inference; the latency claim belongs to zero-skipping in v0.2.0.
+Published results must separate measured values, tool-derived estimates, and cited constants. Accuracy claims carry a 95% Wilson score interval for the binomial accuracy proportion (decided 2026-12-04) over the MNIST validation set and a paired comparison (McNemar) between the f32 and ternary classifiers over identical inputs. Energy figures are estimates: exact operation counts and cycle counts from simulation, synthesis reports under a declared flow, and per-operation energy classes cited from the literature. Cycle-count parity between dense modes must not be presented as a latency advantage of ternary inference; the latency claim belongs to zero-skipping in v0.2.0.

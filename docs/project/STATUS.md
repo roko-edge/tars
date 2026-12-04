@@ -34,13 +34,13 @@ The delivery plan ties release evidence to its tested revision.
 | Activations | Implemented | ReLU and Sigmoid modules |
 | Tensor Core | Partial | Typed `Tensor<T>` with strided geometry and copy-on-write storage. The float backend uses `Arc<Vec<f32>>` with slice-optimized `MatMul` and `matvec`; element-wise `map`, `map_mut`, `add`/`sub`/`mul`/`div`, and `outer` still use `.get()`/`.set()` without dense slice fast-paths. The experimental T3 backend packs 32 trits per `u64` |
 | Loss Function | Implemented | `MSE` and `SoftmaxCE` implement `Loss`. `SoftmaxCE` uses max-shifted log-sum-exp consistently across `forward`, `backward`, and fused `forward_and_backward` (`tests/loss_tests.rs` passing); `MSE` still uses element-wise `.get()`/`.set()` |
-| Analytical Backpropagation | [CONFLICT] | `backward` and `backward_with_delta` in `src/optim/grad.rs` traverse `ForwardCache` in reverse using slice `db` reduction and skipping layer-0 input gradient propagation. The required module-local `Module::backward` with recursive composition remains to be implemented |
+| Analytical Backpropagation | [DECIDED — implementation pending] | `backward` and `backward_with_delta` in `src/optim/grad.rs` traverse `ForwardCache` in reverse using slice `db` reduction and skipping layer-0 input gradient propagation. Module-local `Module::backward` with recursive composition is the v0.1.0 contract (2026-12-04) and remains to be implemented |
 | Finite-Difference Gradient | Implemented | `tests/grad_check.rs` verifies multilayer `Sigmoid`/`MSE`, 3-layer mixed `BGD`, and `ReLU`/`SoftmaxCE` analytical vs numerical gradients ($\epsilon \le 10^{-4}$); all 3 integration tests pass |
 | Optimizer | Implemented | `BGD` and `Adam` (`Adam::new`, `Adam::w`, `with_weight_decay`, `Optimizer::set_lr`) update float parameters on contiguous slices. The MNIST runner uses AdamW (`Adam::w`), the release reference optimizer |
 | Training Loop & Schedules | Implemented | `Trainer` supports `with_qat`, `silent`, `batch_size` (default `1024`), `log_every`, `val_split`, `val_data`, `restore_best`, `restore_best_by`, and `lr_schedule` (`LrSchedule::Cosine`, `LrSchedule::Step`), returning `TrainSummary` with `best_epoch`, `val_loss`, and `val_acc` |
 | Examples & Reporting | Implemented | Standalone examples in `examples/{or, xor, mnist}.rs` use `DatasetSplit`, `Trainer`, and `ModelReport`; `ModelReport` formats training summary, accuracies, sparsity, and footprint. [Experiment behavior](../EXPERIMENTS.md#selection-and-execution) |
-| Fixed-Point & Ternary Export | Partial | `export_quantized_model` writes `wt.mem`, `w0.mem`, and `bias.mem`. `export_inference` writes Q8.24 inputs (`activations.mem`) and `forward_q8_24` integer-reference outputs (`target.mem`). `to_q8_24` truncates toward zero, `forward_q8_24` panics on `Sigmoid`, and exporters do not validate the release RTL dimensions (`H = 128`) |
-| QAT and fixed-point reference | Partial | `Trainer` QAT, `forward_q8_24` in `src/export.rs`, `npu.sv` (`H = 128`), and exact Tier 2 `tb_parity` (`1000/1000` words on `784 → 128 → 10`) are implemented and verified; scoring all 10,000 `test_data` samples via `forward_q8_24` and closing STE/quantizer rules remain [PENDING] |
+| Fixed-Point & Ternary Export | Partial | `export_quantized_model` writes `wt.mem`, `w0.mem`, and `bias.mem`. `export_inference` writes Q8.24 inputs (`activations.mem`) and `forward_q8_24` integer-reference outputs (`target.mem`). `to_q8_24` truncates toward zero (release decision: ties-to-even, change pending), `forward_q8_24` panics on `Sigmoid`, and exporters do not validate the release RTL dimensions (`H = 128`) |
+| QAT and fixed-point reference | Partial | `Trainer` QAT, `forward_q8_24` in `src/export.rs`, `npu.sv` (`H = 128`), and exact Tier 2 `tb_parity` (`1000/1000` words on `784 → 128 → 10`) are implemented and verified; scoring all 10,000 `test_data` samples via `forward_q8_24` and the QAT/STE step fixture remain [PENDING] |
 
 The Rust implementation uses contiguous `Tensor<f32>` storage and matrix multiplication. Analytical backpropagation operates through `ForwardCache`. Quantization maps latent weights to ternary states scaled by layer-wise $W_0$.
 
@@ -68,7 +68,7 @@ graph helpers under `src/view/` sit outside the public module tree.
 | Internal Storage | Refactored | Activation, weight, and bias arrays are explicit top-level ports driven by the testbench (`$readmemh` into testbench-level arrays) |
 | Control Logic | Implemented | `clk`, `rst`, `start`, and `done` handshaking signals |
 | Testbench (Tier 1) | Implemented | `tests/tb_core.sv` instantiates `npu`, asserts deterministic hand-calculated Q8.24 outputs, and calls `$fatal` on mismatch; runs via `make test-core` / `make test` |
-| Testbench (Legacy Smoke) | Implemented | `tests/tb.sv` instantiates `layer_engine`, prints outputs, and dumps waveforms without automated assertions; runs via `make sim` |
+| Testbench (Legacy Smoke) | Retained (historical) | `tests/tb.sv` instantiates `layer_engine` and prints outputs without automated assertions; the `make sim`/`make wave` targets were retired on 2026-12-04 (LOG-008), so the testbench has no make target |
 
 ---
 
@@ -80,11 +80,11 @@ graph helpers under `src/view/` sit outside the public module tree.
 | `cargo run --release --example mnist` | Available | Trains MNIST with QAT, prints `ModelReport` on `test_data`, and exports `.mem` artifacts |
 | `cargo run --example or` / `xor` | Available | Trains OR/XOR with `Adam`/`MSE` and prints `ModelReport` plus truth-table outputs |
 | `cargo test` | Available | Runs 32 tests across library unit tests (`3`) and integration suites (`grad_check`: `3`, `loss_tests`: `6`, `math_tests`: `5`, `tensor_tests`: `15`). CI invokes this command. |
-| `make sim` (from `npu/`) | Available (requires `data/weights.mem`) | Runs legacy smoke simulation (`tests/tb.sv`, prints results, dumps waveforms to `build/dump.vcd`). Uses `-Wno-fatal`; `data/weights.mem` is no longer tracked or emitted by `export_quantized_model` |
+| `make sim` / `make run` (from `npu/`) | Retired (2026-12-04) | Legacy smoke targets removed; `tests/tb.sv` remains as a historical source and requires an externally supplied `weights.mem` fixture |
 | `make test` / `make all` | Available | Executes Tier 1 testbench `test-core` (`tests/tb_core.sv`) and propagates its exit status |
 | `make test-core` | Available | Compiles and executes `tests/tb_core.sv` in `build/core/tb_core_sim`; asserts deterministic hand-calculated Q8.24 outputs |
 | `make test-parity` | Available (requires generated `data/*.mem`) | Runs `tests/tb_parity.sv` (`H = 128`, 100 samples) with exact word comparison (`got !== exp`) against Q8.24 `target.mem` generated by `examples/mnist.rs`; banner still prints `50.816 weights` |
-| `make wave` | Available | Runs GTKWave against `build/dump.vcd` generated from simulation |
+| `make wave-core` / `make wave-parity` | Available | Runs GTKWave against the tier simulation dumps (`build/core/dump.vcd`, `build/parity/dump.vcd`) |
 | `make lint` | Available | Runs `verilator --lint-only -Wall --top-module npu -f files.f` over the wrapper, engines, and primitives |
 | `make clean` | Available | Cleans NPU build outputs |
 
@@ -93,7 +93,7 @@ graph helpers under `src/view/` sit outside the public module tree.
 ## Known Technical Limitations
 
 1. **Testbench Self-Checking (Tier 1 vs Tier 2) and Topology Alignment:** Tier 1 core assertions run through `make test`. Tier 2 (`tb_parity.sv`) enforces exact Q8.24 comparison (`got !== exp`) and passes `1000/1000` words on the `784 → 128 → 10` MNIST fixture emitted by `examples/mnist.rs`, matching `npu.sv` (`H = 128`).
-2. **Q8.24 Rounding Strategy:** Rust export (`src/export.rs`) truncates toward zero (`as i32`), while the NPU epilogue and `forward_q8_24` reduce the 96-bit $W_0$ product with an arithmetic right shift (floor toward negative infinity, `npu/src/epilogue.sv`). `to_q8_24` still truncates external floats toward zero rather than using round-half-to-even.
+2. **Q8.24 Rounding Strategy:** The exporter encodes floats with round-half-to-even (decided 2026-12-04); the current `to_q8_24` still truncates toward zero, and replacing the cast is a release-candidate task. The NPU epilogue and `forward_q8_24` reduce the 96-bit $W_0$ product with an arithmetic right shift (floor toward negative infinity, `npu/src/epilogue.sv`).
 3. **Vector Tensor Storage (Resolved in PR #26):** Linear layers and backward passes have migrated to contiguous `Tensor<f32>` storage and matrix multiplication (`matmul`), eliminating `Vec<Vec<f32>>` in model execution. Residual legacy vector dependencies in `export.rs` have been updated to the tensor access interface.
 4. **Gradient Verification (Unit/Integration Closed):** `tests/grad_check.rs` verifies analytical weight and bias gradients against finite differences ($\epsilon \le 10^{-4}$) on multilayer `Sigmoid`/`MSE`, 3-layer mixed `BGD`, and `ReLU`/`SoftmaxCE` fixtures. Separate QAT/STE step fixture verification remains [PENDING].
 5. **Artifact Integration and Held-Out Integer Scoring:** `export_inference` writes Q8.24 expectations via `forward_q8_24` to `target.mem` (`100` samples in `examples/mnist.rs`), and generated `npu/data/*.mem` files are ignored by `.gitignore`. `ModelReport::with_ternary_accuracy` still evaluates projected `Tensor<f32>` weights rather than `forward_q8_24` across all `10,000` `test_data` samples, and exporters do not validate RTL elaboration parameters (`H = 64` vs `128`).
