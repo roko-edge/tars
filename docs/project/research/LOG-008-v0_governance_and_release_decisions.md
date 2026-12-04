@@ -74,5 +74,7 @@ emitted words and never encodes floats.
 6. **Public capability scope:** He initialization, the observer interface,
    and the DAG manifest are outside v0.1.0; the `Sequential` layer manifest
    is the v0.1.0 surface.
+7. **Legacy smoke bench:** the `make sim`/`make wave` targets are retired;
+   `tests/tb.sv` remains as a historical source with no make target.
 
 Confirmed by the maintainer (authoritative by governance model of 2026-10-30).

@@ -48,7 +48,8 @@ The legacy `tb.sv` smoke test reads `weights.mem`, `bias.mem` and
 `weights.mem` contained older dense Q8.24 words; generated `npu/data/*.mem`
 files are now untracked and ignored by `.gitignore`, and `export_quantized_model`
 writes `wt.mem` rather than `weights.mem`, so `tb.sv` requires an externally
-supplied `weights.mem` fixture. The Tier 2 bench (`H = 128`) for 100 samples
+supplied `weights.mem` fixture; its `make sim` target was retired on
+2026-12-04. The Tier 2 bench (`H = 128`) for 100 samples
 expects 101,632 weights, 2 scales, 138 biases, 78,400 inputs, and 1,000 expected
 outputs, matching `npu.sv` (`H = 128`) and the v0.1.0 target `784 → 128 → 10`.
 [Legacy smoke bench](../../npu/tests/tb.sv) · [Tier 2 bench](../../npu/tests/tb_parity.sv)
