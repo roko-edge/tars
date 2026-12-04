@@ -38,4 +38,22 @@ Tier 2 parity fixture. This supersedes the hidden width in Decision 5 above.
 Lint, Tier 1 (`test-core`), and Tier 2 (`test-parity`, `1000/1000` words
 exact) were verified on the `H = 128` revision.
 
+### Amendment — Quantizer Ties (2026-12-04)
+
+Decision 7 fixes the ternary quantizer signature and its scale granularity.
+The threshold at exactly $|W| = 0.5\,W_0$ is resolved here: the comparison is
+strict, so a tie maps to the zero trit. This supersedes the
+round-half-away-from-zero clause of Decision 7 for the ternary threshold; the
+committed quantizer performs no rounding at that step. A scale $W_0 \le 10^{-7}$
+emits all-`00`. This matches the committed `quantize_scalar` and leaves the
+emitted `wt.mem` unchanged.
+
+### Amendment — Q8.24 Encoder Rounding (2026-12-04)
+
+The exporter's float-to-Q8.24 encoder rounds half to even and clips to `int32`.
+The epilogue's arithmetic floor is unchanged. The current `to_q8_24` still
+truncates toward zero; replacing the cast and regenerating the artifacts is a
+release-candidate task that touches the exporter only, because the RTL consumes
+emitted words and never encodes floats.
+
 Confirmed by the maintainer (authoritative by governance model of 2026-10-30).

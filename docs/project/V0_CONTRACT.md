@@ -41,13 +41,19 @@ tars/
 The `model/` container is deferred until a non-sequential topology exists (Section 6.1 and [`engineering/specs/MODEL_TRAIT.md`](../engineering/specs/MODEL_TRAIT.md)); manifest extraction is served by `Sequential` in the interim.
 
 ### 2.1 Complete Tensor Engine (`src/tensor/`)
-- Full N-dimensional contiguous and strided `Tensor` implementation with `Arc` storage.
-- Compile-time element types on `Tensor<T>` (`f32` in the current phase; `T3` in the v0.1.0 arc; `i8` deferred), with `DType` as the one-byte wire tag derived from the element type, matching [`engineering/specs/TENSOR.md`](../engineering/specs/TENSOR.md). Q8.24 is strictly a serialization format of the exporter and is not an element type.
-- Zero-copy view transformations: `slice`, `transpose`, `reshape`, `permute`.
-- Multidimensional NumPy-compliant broadcasting.
-- High-performance row-major matrix multiplication (`matmul`) for float tensors, and mixed-precision matrix multiplication for ternary weight tensors.
-- Axis reductions (`sum`, `mean`).
-- Copy-on-Write (COW) mutation semantics via `make_contiguous_mut`.
+
+**Decided 2026-12-04:** v0.1.0 ships the surface that the training, export, and
+evaluation paths consume. Operations outside it are deferred under the phase
+boundary of [`engineering/specs/TENSOR.md`](../engineering/specs/TENSOR.md),
+which owns their contract.
+
+- N-dimensional contiguous and strided `Tensor` implementation with `Arc` storage.
+- Compile-time element types on `Tensor<T>` (`f32` in the current phase; `T3` experimental; `i8` deferred), with `DType` as the one-byte wire tag derived from the element type, matching [`engineering/specs/TENSOR.md`](../engineering/specs/TENSOR.md). Q8.24 is strictly a serialization format of the exporter and is not an element type.
+- Metadata-only `transpose`, shared storage with copy-on-write mutation, and `make_contiguous` materialization.
+- Full-tensor reduction (`sum`); rank-zero and empty-extent behavior follows the tensor specification.
+- Row-major `matmul`, `matvec`, and `outer` for float tensors. The mixed-precision ternary product remains an inference option with no release consumer.
+- Element-wise `add`, `sub`, `mul`, `div`, `map`, and `map_mut`; stride-aware traversal and shape diagnostics are the WP-07 release cleanup.
+- **Deferred beyond v0.1.0:** `slice`, `reshape`, `permute`, multidimensional broadcasting, axis reductions, `mean`, and the packed `T3` consumer. Each receives its contract in the tensor specification before implementation.
 
 ### 2.2 Quantization & Ternary Engine (`src/quant/`)
 - **Q8.24 Fixed-Point Engine:** Quantization of continuous floats into signed 32-bit Q8.24 integers.

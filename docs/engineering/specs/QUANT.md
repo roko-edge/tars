@@ -16,16 +16,13 @@ $$W_{\text{quant}} = W_0 \cdot Q(W)$$
 
 where $Q(W) \in \{-1, 0, +1\}^{m \times n}$.
 
-**[CONFLICT] Threshold and ties.** Section 1.1 specifies ties away from zero,
-while Section 1.2 shows strict comparisons at the half-step. The committed
-baseline at `e7b7f64` uses the half-step. The current scalar quantizer uses
-`0.9999999 * W₀`.
-Both apply a small-scale cutoff. The exporter calls the same scalar quantizer,
-so the new threshold changes which weights are emitted as zero in
-`wt.mem`. The two-bit trit mapping in Section 2 still applies. The release rule
-for the threshold, ties, and small positive scales remains open.
+**[DECIDED] Threshold and ties (2026-12-04).** The comparison is strict: a
+weight at exactly $0.5\,W_0$ maps to the zero trit. This matches the operator
+in Section 1.2 and the committed scalar quantizer, and it leaves the emitted
+`wt.mem` unchanged. A scale $W_0 \le 10^{-7}$ is treated as zero and emits
+all-`00` codes; the exporter calls the same scalar quantizer.
 [Scalar quantizer](../../../src/quant.rs) · [Exporter](../../../src/export.rs) ·
-[Release disposition](../../project/V0_DELIVERY_PLAN.md#4-which-decisions-need-an-explicit-disposition)
+[LOG-008 amendment](../../project/research/LOG-008-v0_governance_and_release_decisions.md#amendment--quantizer-ties-2026-12-04)
 
 ### 1.1 Scale Factor ($W_0$)
 
@@ -37,8 +34,9 @@ single scale per layer). Channel-wise scaling ($W_0^{(j)}$ per output row)
 is a future extension that requires an RTL change (indexed $W_0$ bank) and a
 `MEM_FORMAT.md` revision; it is out of scope for v0.1.0.
 
-**Edge cases (normative):** rounding uses round-half-away-from-zero (matching
-Rust `f32::round`); if $W_0 = 0$, all codes are `00` and the dequantized
+**Edge cases (normative):** the threshold comparison is strict, so a weight at
+exactly $0.5\,W_0$ maps to `0` (maintainer decision, 2026-12-04). A scale
+$W_0 \le 10^{-7}$ is treated as zero; all codes are `00` and the dequantized
 weights are zero.
 
 ### 1.2 Quantization Operator ($Q$)
