@@ -38,7 +38,7 @@ tars/
 │   └── view/                    # Graphviz topology & node activation visualization
 ```
 
-The `model/` container is deferred until a non-sequential topology exists (Section 6.1 and [`engineering/specs/MODEL_TRAIT.md`](../engineering/specs/MODEL_TRAIT.md)); manifest extraction is served by `Sequential` in the interim.
+The `model/` container is deferred until a non-sequential topology exists (Section 6.1 and [`engineering/specs/MODEL_TRAIT.md`](../engineering/specs/MODEL_TRAIT.md)); manifest extraction is served by `Sequential` in the interim. The tensor engine lives at `src/tensor/`, `view/` remains outside the public module tree, and `observe/` (observer trait, telemetry) and He initialization are future work outside v0.1.0 (decided 2026-12-04).
 
 ### 2.1 Complete Tensor Engine (`src/tensor/`)
 
@@ -165,4 +165,4 @@ artifact stability, under the same rule as the reserved descriptor `mode = 3`.
 
 ### 6.3 Research Claim Discipline
 
-Published results must separate measured values, tool-derived estimates, and cited constants. Accuracy claims carry a 95% binomial confidence interval over the MNIST validation set and a paired comparison (McNemar) between the f32 and ternary classifiers over identical inputs. Energy figures are estimates: exact operation counts and cycle counts from simulation, synthesis reports under a declared flow, and per-operation energy classes cited from the literature. Cycle-count parity between dense modes must not be presented as a latency advantage of ternary inference; the latency claim belongs to zero-skipping in v0.2.0.
+Published results must separate measured values, tool-derived estimates, and cited constants. Accuracy claims carry a 95% Wilson score interval for the binomial accuracy proportion (decided 2026-12-04) over the MNIST validation set and a paired comparison (McNemar) between the f32 and ternary classifiers over identical inputs. Energy figures are estimates: exact operation counts and cycle counts from simulation, synthesis reports under a declared flow, and per-operation energy classes cited from the literature. Cycle-count parity between dense modes must not be presented as a latency advantage of ternary inference; the latency claim belongs to zero-skipping in v0.2.0.

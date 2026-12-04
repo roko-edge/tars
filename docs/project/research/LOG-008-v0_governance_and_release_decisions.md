@@ -56,4 +56,23 @@ truncates toward zero; replacing the cast and regenerating the artifacts is a
 release-candidate task that touches the exporter only, because the RTL consumes
 emitted words and never encodes floats.
 
+### Amendment — v0.1.0 Scope Dispositions (2026-12-04)
+
+1. **Release statistics:** the 95% interval for the ternary accuracy is the
+   Wilson score interval for the binomial proportion; bootstrap is not used.
+   The paired comparison is McNemar.
+2. **Tensor package ownership:** WP-07 (element-wise kernels, `map`/`zip_map`)
+   is Gustavo's. WP-09 and WP-11 stay with Gildo; their acceptance runs after
+   WP-07 lands.
+3. **Board and export scope:** Urbana timing closure and `model.export_npu`
+   are both in the v0.1.0 scope.
+4. **Visualization:** the full §3 scope of the release contract applies; no
+   amendment.
+5. **Public training API:** the shipped `Trainer` API is ratified —
+   `Trainer::new(&mut model, optimizer, loss)`, builder options,
+   `fit(&mut self, ...) -> TrainSummary`, panics on precondition violations.
+6. **Public capability scope:** He initialization, the observer interface,
+   and the DAG manifest are outside v0.1.0; the `Sequential` layer manifest
+   is the v0.1.0 surface.
+
 Confirmed by the maintainer (authoritative by governance model of 2026-10-30).
