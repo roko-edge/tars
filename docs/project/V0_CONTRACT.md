@@ -58,7 +58,7 @@ which owns their contract.
 ### 2.2 Quantization & Ternary Engine (`src/quant/`)
 - **Q8.24 Fixed-Point Engine:** Quantization of continuous floats into signed 32-bit Q8.24 integers.
 - **Ternary Quantization Engine ($\{-1, 0, +1\}$):** Weight quantization mapping parameters to ternary states $\{-W_0, 0, +W_0\}$ with scaling factor $W_0$.
-- **Ternary Compute Operations:** Tensor-level mixed-precision dot products reducing continuous/fixed-point activations against ternary weights via conditional add/sub/zero accumulation.
+- **Ternary Compute Operations:** Tensor-level mixed-precision dot products reducing continuous/fixed-point activations against ternary weights via conditional add/sub/zero accumulation. The packed `T3` tensor and its mixed product are inference options (Section 2.1; LOG-008 Decision 4); the release path evaluates through the scalar encoder and the integer reference.
 - **Training Modes:** Training operates on latent `F32` master weights in all modes. The ternary training mode is quantization-aware: the forward pass evaluates against the quantized weight representation and the backward pass applies the straight-through estimator to the quantizer. Integer-only training is out of scope for v0.1.0.
 - **Quantization-Aware Export:** Export the layer manifest, dense ternary
   weight codes (`wt.mem`), one Q8.24 scale per layer (`w0.mem`), Q8.24

@@ -28,15 +28,18 @@ and Q8.24 epilogue rescaling. [MNIST example](../../examples/mnist.rs) · [Exper
 The canonical encoder emits `00` for zero, `01` for +1, and `10` for −1.
 The decoder also accepts `11` as zero. `to_q8_24` scales by $2^{24}$, truncates
 toward zero and saturates through the signed integer cast before preserving
-the word bits. The RTL epilogue and `forward_q8_24` both use an arithmetic
+the word bits; the release encoder is ties-to-even (decided 2026-12-04), and
+replacing the truncating cast is pending. The RTL epilogue and `forward_q8_24` both use an arithmetic
 right shift (`>> 24`) with `sat_i32` saturations when rescaling the wide
 accumulator product. [Quantization encoding](specs/QUANT.md#2-canonical-hardware-code-serialization) ·
 [Q8.24 arithmetic](specs/ARITHMETIC_Q8_24.md)
 
 `export_quantized_model` uses the same scalar quantizer as `Linear::quantize` to
 select each weight's trit. A threshold change can produce different `wt.mem` contents
-with the same encoding and order. The threshold and tie rules remain
-[CONFLICT] in the [quantization specification](specs/QUANT.md#1-mathematical-formulation).
+with the same encoding and order. The threshold and tie rules are
+[DECIDED 2026-12-04] in the
+[quantization specification](specs/QUANT.md#1-mathematical-formulation):
+strict comparison, and a weight at exactly $0.5\,W_0$ maps to the zero trit.
 
 ## Which artifacts are legacy?
 
