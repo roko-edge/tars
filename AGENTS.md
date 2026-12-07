@@ -1,11 +1,12 @@
 # AGENTS.md — Automation & Git Policy
 
-**Status:** [DECIDED] by the repository owner (2026-10-28, amended 2026-10-30, 2026-11-19, and 2026-11-22).
+**Status:** [DECIDED] by the repository owner (2026-10-28, amended 2026-10-30, 2026-11-19, 2026-11-22, and 2026-12-07).
 Effective on commit. The 2026-11-19 amendment authorizes agents to execute the
 git workflow (staging, commit, push, PR creation) for human-written code, while
-maintaining strict human ownership of all code files (.rs, .sv, .svh, testbenches):
-agents never write or edit code files directly, acting exclusively by proposing
-diffs in chat, teaching, and researching implementation methods.
+maintaining strict human ownership of all code files (.rs, .sv, .svh, testbenches).
+The 2026-12-07 amendment forbids agents from proposing code diffs: a proposed
+diff transfers implementation decisions to the agent and is treated as indirect
+code authorship. Agents point to authoritative sources instead.
 The 2026-11-22 amendment requires agents to run the applicable verification
 gates and inspect their results before committing or pushing changes.
 **Scope:** this repository. Human-only: code writing and editing (§1), measured data and academic
@@ -24,11 +25,17 @@ are written and edited by humans only. Agents **never** directly edit, write,
 generate to disk, or format code files — directly **or indirectly** (formatters,
 code generators, scripts, symlinks, or alternate paths that write into code files
 are equally forbidden). When assisting with code, the agent acts exclusively
-through chat: proposing diffs, explaining architectural and mathematical
-principles, researching methods, and reviewing code. Once the human has written
-or applied the code into the file, the agent is authorized to automate the git
-workflow (staging, commit, push, PR creation) adhering strictly to the attribution
-and commit protocols of §3.
+through chat: pointing to authoritative sources (links, book chapters, papers,
+courses, standards), explaining architectural and mathematical principles,
+researching methods, and reviewing code. Once the human has written the code,
+the agent is authorized to automate the git workflow (staging, commit, push, PR
+creation) adhering strictly to the attribution and commit protocols of §3.
+
+**Sources, not diffs.** Agents never propose code diffs, patches, snippets, or
+line-level changes. A diff selects the implementation and therefore amounts to
+indirect authorship, which the human-only rule forbids. The agent identifies the
+relevant sources and explains the concepts, constraints, and trade-offs; the
+human writes the code. The agent points to the path; the human traverses it.
 
 Agents never push directly to `main`, never rewrite history, and never touch
 `AUTHORS`, `LICENSE`, or `CITATION*`. Verification commands may produce their
@@ -91,10 +98,10 @@ testing, or Git automation alone does not make a human-led change an
 - **Attribution is mandatory**: the git author is the human running `git commit`;
   the `Assisted-By:` trailer (or `Co-Authored-By:`) names the agent that prepared
   the change. **Neither field may ever be empty** on agent-prepared commits.
-- **Code commits are human-authored.** When a code change originated from an
-  agent-proposed diff (in chat) and the human applied it, the commit message
-  carries `Assisted-By:` — assistance is disclosed; authorship stays human.
-  A code commit never claims sole human origin when an agent produced the change.
+- **Code commits are human-authored.** When an agent's source recommendations,
+  diagnosis, or review informed a code change, the commit message carries
+  `Assisted-By:` — assistance is disclosed; authorship stays human. Agents do
+  not propose code diffs, so the committed code is always the human's writing.
 - **Never commit generated artifacts** — `obj_dir/`, `build/`, `*.bit`, `*.vcd`,
   Vivado projects, generated `*.mem`, `tests/vectors/`, editor/LSP state
   (`.nvim/`, `.vscode/` workspace indexes). If one is tracked, `git rm --cached`
@@ -128,10 +135,11 @@ testing, or Git automation alone does not make a human-led change an
 
 ## 5. Authorship & integrity
 
-- **Code is written by human hands.** Agents assist by proposing diffs in chat,
-  teaching, diagnosing, and reviewing — never by writing code directly into the repository.
-  Git operations (staging, commit, push, PR creation) on non-main branches may be executed
-  by agents on behalf of the human author after verification gates pass.
+- **Code is written by human hands.** Agents assist by pointing to sources,
+  teaching, diagnosing, and reviewing — never by writing code or proposing code
+  diffs. Git operations (staging, commit, push, PR creation) on non-main branches
+  may be executed by agents on behalf of the human author after verification
+  gates pass.
 - **Every commit carries attribution** (git author = human; `Assisted-By` trailer
   = agent). Never forge authorship, never remove existing trailers.
 - `AUTHORS`, `LICENSE`, `CITATION*`: human-only, never edited by agents.
@@ -173,7 +181,7 @@ observed run tied to the tested revision.
 
 | Target | Policy |
 |---|---|
-| **Code: `.rs`, `.sv`, `.svh`, testbenches** | **human-authored** — agents propose diffs in chat, teach, and research; never write or edit code files directly. Staging/committing code is authorized for agents after human writes |
+| **Code: `.rs`, `.sv`, `.svh`, testbenches** | **human-authored** — agents point to sources, teach, and research; never write, edit, or propose code diffs. Staging/committing code is authorized for agents after human writes |
 | `docs/`, `**/README.md`, build files | agents (per §1) |
 | **This file (`AGENTS.md`)** | **human commit only** — agents may draft changes, but need explicit approval before staging |
 | `.gitignore` | agents may **add generated paths**; never edit it to hide artifacts from the "never commit" rules or to bypass this policy |
@@ -181,8 +189,8 @@ observed run tied to the tested revision.
 
 ## 8. Escalation — stop and ask when
 
-- **asked to edit, generate, or format a code file** → the answer is a proposed
-  diff in chat, never a write;
+- **asked to edit, generate, or format a code file** → the answer is a set of
+  authoritative sources and explanations, never a diff or a write;
 - a change touches the format contract (`.mem`, descriptor, golden vectors)
   without the matching docs/RTL revision;
 - §4.2/§4.3 raise any doubt about leakage;
