@@ -5,16 +5,19 @@ impl Element for f32 {
     type Storage = Arc<Vec<f32>>;
     const DTYPE: DType = DType::F32;
 }
+
 #[inline]
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(&x, &y)| x * y).sum()
 }
+
 #[inline]
 fn axpy(alpha: f32, x: &[f32], y: &mut [f32]) {
     y.iter_mut()
         .zip(x)
         .for_each(|(dst, &xv)| *dst += alpha * xv);
 }
+
 impl MatMul<Tensor<f32>> for Tensor<f32> {
     type Output = Tensor<f32>;
 

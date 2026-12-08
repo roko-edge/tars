@@ -142,16 +142,19 @@ impl<T: Element> Tensor<T> {
             "indices must match with shape len"
         );
 
-        let idx: usize = indices
+        for (&index, &dim) in indices.iter().zip(self.shape.iter()) {
+            assert!(index < dim, "tensor index out of bounds!");
+        }
+        Self::physical_offset(&self.strides, self.offset, indices)
+    }
+
+    fn physical_offset(strides: &[usize], offset: usize, indices: &[usize]) -> usize {
+        let rel: usize = indices
             .iter()
-            .zip(self.shape.iter())
-            .zip(self.strides.iter())
-            .map(|((&index, &dim), &stride)| {
-                assert!(index < dim, "tensor index out of bounds!");
-                index * stride
-            })
+            .zip(strides.iter())
+            .map(|(&index, &stride)| index * stride)
             .sum();
-        self.offset + idx
+        offset + rel
     }
 
     pub fn is_contiguous(&self) -> bool {
@@ -247,6 +250,7 @@ impl<T: Element> Tensor<T> {
             None
         }
     }
+
     pub fn as_transposed_slice(&self) -> Option<&[T]> {
         if self.shape.len() == 2 && self.offset == 0 && self.strides == [1, self.shape[0]] {
             self.storage.as_slice().map(|s| &s[..self.numel()])
@@ -282,16 +286,20 @@ where
             }
             return Self::from_vec(out, self.shape.clone());
         }
+
         let mut out = Vec::with_capacity(self.numel());
         let mut idx = vec![0usize; self.shape.len()];
+
         for _ in 0..self.numel() {
             out.push(f(self.get(&idx)));
             if !self.shape.is_empty() {
                 Self::step_logical(&self.shape, &mut idx);
             }
         }
+
         Self::from_vec(out, self.shape.clone())
     }
+
     pub fn map_mut(&mut self, mut f: impl FnMut(T) -> T) {
         if let Some(slice) = self.as_mut_slice() {
             for val in slice.iter_mut() {
@@ -305,6 +313,70 @@ where
             if !self.shape.is_empty() {
                 Self::step_logical(&self.shape, &mut idx);
             }
+        }
+    }
+
+    pub fn zip_map(&self, other: &Self, mut f: impl FnMut(T, T) -> T) -> Self {
+        let numel = self.numel();
+        if numel == 0 {
+            return Self::from_vec(Vec::new(), self.shape.clone());
+        }
+
+        // contiguous in memory
+        if let (Some(lhs), Some(rhs)) = (self.as_slice(), other.as_slice()) {
+            let mut out = Vec::with_capacity(numel);
+            for (a, b) in lhs.iter().zip(rhs.iter()) {
+                out.push(f(a.clone(), b.clone()));
+            }
+            return Self::from_vec(out, self.shape.clone());
+        }
+
+        let mut out = Vec::with_capacity(numel);
+        let mut idx = vec![0_usize; self.shape.len()];
+
+        for _ in 0..numel {
+            out.push(f(self.get(&idx), other.get(&idx)));
+            Self::step_logical(&self.shape, &mut idx);
+        }
+
+        Self::from_vec(out, self.shape.clone())
+    }
+    pub fn zip_map_mut(&mut self, other: &Self, mut f: impl FnMut(T, T) -> T) {
+        assert_eq!(
+            self.shape, other.shape,
+            "shape mismatch in zip_map_mut: {:?} vs {:?}",
+            self.shape, other.shape
+        );
+        let numel = self.numel();
+        if numel == 0 {
+            return;
+        }
+        if let Some(dst) = self.as_mut_slice() {
+            if let Some(rhs) = other.as_slice() {
+                for (d, r) in dst.iter_mut().zip(rhs.iter()) {
+                    *d = f(d.clone(), r.clone());
+                }
+            } else {
+                let mut idx = vec![0usize; other.shape.len()];
+                for d in dst.iter_mut() {
+                    *d = f(d.clone(), other.get(&idx));
+                    Self::step_logical(&other.shape, &mut idx);
+                }
+            }
+            return;
+        }
+        let mut idx = vec![0usize; self.shape.len()];
+        if let Some(dst_buf) = self.storage.as_mut_slice() {
+            for _ in 0..numel {
+                let dst_idx = Self::physical_offset(&self.strides, self.offset, &idx);
+                dst_buf[dst_idx] = f(dst_buf[dst_idx].clone(), other.get(&idx));
+                Self::step_logical(&self.shape, &mut idx);
+            }
+            return;
+        }
+        for _ in 0..numel {
+            self.set(&idx, f(self.get(&idx), other.get(&idx)));
+            Self::step_logical(&self.shape, &mut idx);
         }
     }
 }
@@ -335,6 +407,7 @@ where
             tensor
         }
     }
+
     pub fn copy_into(&self, dst: &mut Self) {
         assert_eq!(self.shape, dst.shape, "shape mismatch in copy_into");
         if let (Some(src_s), Some(dst_s)) = (self.as_slice(), dst.as_mut_slice()) {
@@ -374,91 +447,36 @@ where
 
 impl<T> Tensor<T>
 where
-    T: Add<Output = T> + Sub<Output = T> + Element + Zero + Clone,
+    T: Add<Output = T> + Sub<Output = T> + Element + Clone,
 {
     pub fn add(&self, other: &Self) -> Self {
-        assert_eq!(self.shape, other.shape, "");
-        let mut out = Tensor::zeros(self.shape.clone());
-        let mut idx = vec![0usize; self.shape.len()];
-        for _ in 0..self.numel() {
-            out.set(&idx, self.get(&idx) + other.get(&idx));
-            Self::step_logical(&self.shape, &mut idx);
-        }
-        out
+        self.zip_map(other, |a, b| a + b)
     }
-
     pub fn add_mut(&mut self, other: &Self) {
-        assert_eq!(self.shape, other.shape, "");
-        let mut idx = vec![0usize; self.shape.len()];
-        for _ in 0..self.numel() {
-            self.set(&idx, self.get(&idx) + other.get(&idx));
-            Self::step_logical(&self.shape, &mut idx);
-        }
+        self.zip_map_mut(other, |a, b| a + b);
     }
-
     pub fn sub(&self, other: &Self) -> Self {
-        assert_eq!(self.shape, other.shape, "");
-        let mut out = Tensor::zeros(self.shape.clone());
-        let mut idx = vec![0usize; self.shape.len()];
-        for _ in 0..self.numel() {
-            out.set(&idx, self.get(&idx) - other.get(&idx));
-            Self::step_logical(&self.shape, &mut idx);
-        }
-        out
+        self.zip_map(other, |a, b| a - b)
     }
-
     pub fn sub_mut(&mut self, other: &Self) {
-        assert_eq!(self.shape, other.shape, "");
-        let mut idx = vec![0usize; self.shape.len()];
-        for _ in 0..self.numel() {
-            self.set(&idx, self.get(&idx) - other.get(&idx));
-            Self::step_logical(&self.shape, &mut idx);
-        }
+        self.zip_map_mut(other, |a, b| a - b);
     }
 }
-
 impl<T> Tensor<T>
 where
-    T: Clone + Mul<Output = T> + Div<Output = T> + Zero + Element,
+    T: Clone + Mul<Output = T> + Div<Output = T> + Element,
 {
     pub fn mul(&self, other: &Self) -> Self {
-        assert_eq!(self.shape, other.shape, "");
-        let mut out = Tensor::zeros(self.shape.clone());
-        let mut idx = vec![0usize; self.shape.len()];
-        for _ in 0..self.numel() {
-            out.set(&idx, self.get(&idx) * other.get(&idx));
-            Self::step_logical(&self.shape, &mut idx);
-        }
-        out
+        self.zip_map(other, |a, b| a * b)
     }
-
     pub fn mul_mut(&mut self, other: &Self) {
-        assert_eq!(self.shape, other.shape, "");
-        let mut idx = vec![0usize; self.shape.len()];
-        for _ in 0..self.numel() {
-            self.set(&idx, self.get(&idx) * other.get(&idx));
-            Self::step_logical(&self.shape, &mut idx);
-        }
+        self.zip_map_mut(other, |a, b| a * b);
     }
-
     pub fn div(&self, other: &Self) -> Self {
-        assert_eq!(self.shape, other.shape, "");
-        let mut out = Tensor::zeros(self.shape.clone());
-        let mut idx = vec![0usize; self.shape.len()];
-        for _ in 0..self.numel() {
-            out.set(&idx, self.get(&idx) / other.get(&idx));
-            Self::step_logical(&self.shape, &mut idx);
-        }
-        out
+        self.zip_map(other, |a, b| a / b)
     }
-
     pub fn div_mut(&mut self, other: &Self) {
-        assert_eq!(self.shape, other.shape, "");
-        let mut idx = vec![0usize; self.shape.len()];
-        for _ in 0..self.numel() {
-            self.set(&idx, self.get(&idx) / other.get(&idx));
-            Self::step_logical(&self.shape, &mut idx);
-        }
+        self.zip_map_mut(other, |a, b| a / b);
     }
 }
 
