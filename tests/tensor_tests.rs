@@ -254,4 +254,9 @@ fn packed_storage_is_copy_on_write() {
 }
 
 #[test]
-fn is_contiguous_test() {}
+pub fn tensor_map_operations_test() {
+     let mut t = Tensor::<f32>::from_vec(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]);
+     t.mul_scalar_mut(2.0);
+     assert_eq!(t.storage().as_slice(), &[2.0, 4.0, 6.0, 8.0]);
+}
+
