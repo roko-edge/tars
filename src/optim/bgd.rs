@@ -17,37 +17,14 @@ impl BGD {
     pub fn step(&self, model: &mut Sequential, grad: &Grad) {
         for (module, grad_opt) in model.modules.iter_mut().zip(&grad.modules) {
             if let (AnyModule::Linear(linear), Some(g)) = (module, grad_opt) {
-                Self::update_slice(&mut linear.weights, &g.weights, self.lr);
-                Self::update_slice(&mut linear.bias, &g.bias, self.lr);
+                let lr = self.lr;
+                linear.weights.zip_map_mut(&g.weights, |w, gw| w - lr * gw);
+                linear.bias.zip_map_mut(&g.bias, |b, gb| b - lr * gb);
             }
         }
     }
-
-    fn update_slice(param: &mut Tensor<f32>, grad: &Tensor<f32>, lr: f32) {
-        assert_eq!(
-            param.shape(),
-            grad.shape(),
-            "shape of parameter differ tha the gradient",
-        );
-
-        if !param.is_contiguous() {
-            *param = param.make_contiguous();
-        }
-        let param_slice = param.as_mut_slice().unwrap();
-
-        let grad_temp;
-
-        let g_slice = if let Some(s) = grad.as_slice() {
-            s
-        } else {
-            grad_temp = grad.make_contiguous();
-            grad_temp.as_slice().unwrap()
-        };
-        for (p, &g) in param_slice.iter_mut().zip(g_slice.iter()) {
-            *p -= lr * g;
-        }
-    }
 }
+
 impl Optimizer for BGD {
     fn lr(&self) -> f32 {
         self.lr
