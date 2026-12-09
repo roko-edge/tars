@@ -240,11 +240,13 @@ implementations, never the method signatures.
 | **Linear Algebra** | `matmul(&self, &Tensor) -> Self` | Computes 2D matrix multiplication ($[M, K] \times [K, N] \to [M, N]$) with specialized ternary fast-path | Partial |
 | | `matvec(&self, &Tensor) -> Self` | Multiplies matrix $[M, K]$ by vector $[K]$ | Partial |
 | | `outer(&self, &Tensor) -> Self` | Outer product of 1D vectors $[M] \times [N] \to [M, N]$ | Partial |
-| **Element-wise** | `add(&self, &Tensor) -> Self` | Pointwise logical addition respecting strides | Partial |
-| | `sub(&self, &Tensor) -> Self` | Pointwise logical subtraction respecting strides | Partial |
+| **Element-wise** | `add(&self, &Tensor) -> Self` | Pointwise logical addition respecting strides; implemented via `zip_map` | Partial |
+| | `sub(&self, &Tensor) -> Self` | Pointwise logical subtraction respecting strides; implemented via `zip_map` | Partial |
 | | `mul_scalar(&self, f32) -> Self` | Pointwise scalar multiplication | Partial |
 | | `div_scalar(&self, f32) -> Self` | Pointwise scalar division | Partial |
 | | `map(&self, F) -> Self` | Applies a scalar function to logical elements, where $F$ is any callable over `f32` that may capture state | Partial |
+| | `zip_map(&self, &Tensor, F) -> Self` | Combines two equal-shape tensors element-wise with a binary callable $F$; returns a new tensor. Dense slice fast-path when both operands are contiguous; strided fallback otherwise | Partial |
+| | `zip_map_mut(&mut self, &Tensor, F)` | Combines `self` with another tensor element-wise with a binary callable $F$, updating `self` in-place. Dense slice fast-path when both operands are contiguous; strided fallback otherwise. Used by in-place arithmetic variants and `BGD::step` | Partial |
 | | `sum(&self) -> f32` | Full reduction across all logical coordinates | Partial |
 | **Data Transfer** | `into_data(&self) -> TensorData` | Materializes the record of Section 2.1: the logical elements as the raw packed representation of Section 2.3 in logical coordinate order, the shape, the wire tag, and the per-storage scale; the record owns its bytes | Not implemented |
 | | `from_data(TensorData) -> Self` | Constructs a contiguous tensor from the record; the wire tag and the byte length are validated against the static element type and the shape | Not implemented |
@@ -257,7 +259,7 @@ implementations, never the method signatures.
 - `is_contiguous` checks canonical strides and offset zero. It allocates a stride vector for the comparison.
 - The in-place axis swap alters the shape and stride vectors only. It does not write to the storage buffer and therefore does not trigger the buffer duplication of Section 5. Its diagnostic, shared with the non-in-place variant, is not yet worded according to the policy of Section 4.1, and the operation has no test coverage.
 - The stride computation that establishes canonical row-major strides carries an identifier distinct from the re-packing operation, so the two entities coexist without collision. The re-packing operation is delivered under the identifier `make_contiguous`; its reconciliation with the `contiguous` name of this table remains open. The operation has no test coverage.
-- The element-wise kernels and products honour strides. `div_scalar` rejects zero, and `map` accepts `FnMut` with a dense slice path and a strided fallback. Some shape diagnostics are still empty or generic. The tensor tests cover a subset of the contract.
+- The element-wise kernels (`add`, `sub`, `mul_scalar`, `div_scalar`, `map`, `zip_map`, `zip_map_mut`) and products honour strides. `div_scalar` rejects zero; `map`, `zip_map`, and `zip_map_mut` accept `FnMut` with a dense slice fast-path for contiguous operands and a strided fallback otherwise. Some shape diagnostics are still empty or generic. The tensor tests cover a subset of the contract.
 - The full reduction `sum` is implemented and honours the stride vector. It terminates on a rank-zero operand through the logical iteration helper (defect D-06 of the delivery plan) and has no test coverage.
 
 ### 4.1 Preconditions and Error Policy
