@@ -29,26 +29,43 @@ impl Loss for MSE {
             targets.shape(),
             "predictions and targets dont have the same shape"
         );
-        let mut sum = 0.0;
 
-        match predictions.shape() {
-            [n] => {
-                for i in 0..*n {
-                    let diff = targets.get(&[i]) - predictions.get(&[i]);
-                    sum += diff * diff;
-                }
-            }
-
-            [b, out_sz] => {
-                for i in 0..*b {
-                    for j in 0..*out_sz {
-                        let diff = targets.get(&[i, j]) - predictions.get(&[i, j]);
-                        sum += diff * diff;
-                    }
-                }
-            }
+        let (b, out_sz) = match predictions.shape() {
+            [n] => (1, *n),
+            [b, out_sz] => (*b, *out_sz),
             _ => panic!("MSE only support 1d or 2d tensors"),
+        };
+
+        if b == 0 || out_sz == 0 {
+            return 0.0;
         }
+
+        let pred_tensor;
+
+        let pred_slice = if let Some(s) = predictions.as_slice() {
+            s
+        } else {
+            pred_tensor = predictions.make_contiguous();
+            pred_tensor.as_slice().unwrap()
+        };
+
+        let targ_tensor;
+
+        let targ_slice = if let Some(s) = targets.as_slice() {
+            s
+        } else {
+            targ_tensor = targets.make_contiguous();
+            targ_tensor.as_slice().unwrap()
+        };
+
+        let sum: f32 = pred_slice
+            .iter()
+            .zip(targ_slice.iter())
+            .map(|(&p, &t)| {
+                let diff = t - p;
+                diff * diff
+            })
+            .sum();
 
         sum / (predictions.numel() as f32)
     }
@@ -60,37 +77,43 @@ impl Loss for MSE {
             "predictions and targets dont have the same shape"
         );
 
-        match predictions.shape() {
-            [n] => {
-                let scale = 2.0 / (*n as f32);
-                let mut grad = Tensor::zeros(vec![*n]);
-
-                for i in 0..*n {
-                    let p = predictions.get(&[i]);
-                    let t = targets.get(&[i]);
-                    grad.set(&[i], scale * (p - t));
-                }
-
-                grad
-            }
-
-            [b, out_sz] => {
-                let scale = 2.0 / ((*b * *out_sz) as f32);
-                let mut grad = Tensor::zeros(vec![*b, *out_sz]);
-
-                for i in 0..*b {
-                    for j in 0..*out_sz {
-                        let p = predictions.get(&[i, j]);
-                        let t = targets.get(&[i, j]);
-                        grad.set(&[i, j], scale * (p - t));
-                    }
-                }
-
-                grad
-            }
-
+        let (b, out_sz) = match predictions.shape() {
+            [n] => (1, *n),
+            [b, out_sz] => (*b, *out_sz),
             _ => panic!("MSE only support 1d or 2d tensors"),
+        };
+
+        if b == 0 || out_sz == 0 {
+            return Tensor::zeros(predictions.shape().to_vec());
         }
+
+        let pred_tensor;
+
+        let pred_slice = if let Some(s) = predictions.as_slice() {
+            s
+        } else {
+            pred_tensor = predictions.make_contiguous();
+            pred_tensor.as_slice().unwrap()
+        };
+
+        let targ_tensor;
+
+        let targ_slice = if let Some(s) = targets.as_slice() {
+            s
+        } else {
+            targ_tensor = targets.make_contiguous();
+            targ_tensor.as_slice().unwrap()
+        };
+
+        let scale = 2.0 / ((b * out_sz) as f32);
+
+        let data: Vec<f32> = pred_slice
+            .iter()
+            .zip(targ_slice.iter())
+            .map(|(&p, &t)| scale * (p - t))
+            .collect();
+
+        Tensor::from_vec(data, predictions.shape().to_vec())
     }
 }
 
