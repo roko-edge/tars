@@ -1,11 +1,11 @@
 use crate::{Data, modules::*, quantize_scalar};
 use std::error::Error;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::Write;
-
+use std::path::Path;
 pub fn to_q8_24(x: f32) -> u32 {
     //WARNING: Rust conversion from f32 to u32 saturate in type limits
-    ((x * 16_777_216.0) as i32) as u32
+    ((x * 16_777_216.0).round_ties_even() as i32) as u32
 }
 pub fn to_t3(x: f32, w0: f32) -> u8 {
     quantize_scalar(x, w0).bits() as u8
@@ -62,31 +62,113 @@ pub fn forward_q8_24(model: &Sequential, scales: &[f32], input: &[f32]) -> Vec<i
     }
     act
 }
-pub fn export_quantized_model(model: &Sequential, scales: &[f32]) -> Result<(), Box<dyn Error>> {
+pub fn validate_npu_model(model: &Sequential, scales: &[f32]) -> Result<(), Box<dyn Error>> {
     check_scales(model, scales)?;
-    let mut file_weights = File::create("npu/data/wt.mem")?;
-    let mut file_scales = File::create("npu/data/w0.mem")?;
-    let mut file_bias = File::create("npu/data/bias.mem")?;
+    let mut prev_out: Option<usize> = None;
+    let mut linear_count = 0usize;
+
+    for module in &model.modules {
+        match module {
+            AnyModule::Linear(linear) => {
+                if let Some(expected_in) = prev_out {
+                    if linear.in_sz != expected_in {
+                        return Err(format!(
+                            "layer shape mismatch: expected in_sz={expected_in}, got {}",
+                            linear.in_sz
+                        )
+                        .into());
+                    }
+                }
+                prev_out = Some(linear.out_sz);
+                linear_count += 1;
+            }
+            AnyModule::Activation(Activation::Relu) => {}
+            AnyModule::Activation(Activation::Sigmoid) => {
+                return Err("Sigmoid activation is not supported by NPU RTL".into());
+            }
+        }
+    }
+    if linear_count == 0 {
+        return Err("model has no Linear layers to export".into());
+    }
+    Ok(())
+}
+
+pub fn export_quantized_model(model: &Sequential, scales: &[f32]) -> Result<(), Box<dyn Error>> {
+    export_quantized_model_to(model, scales, "npu/data")
+}
+
+pub fn export_quantized_model_to(
+    model: &Sequential,
+    scales: &[f32],
+    dir: impl AsRef<Path>,
+) -> Result<(), Box<dyn Error>> {
+    validate_npu_model(model, scales)?;
+    let dir = dir.as_ref();
+    fs::create_dir_all(dir)?;
+
+    let mut file_weights = File::create(dir.join("wt.mem"))?;
+    let mut file_scales = File::create(dir.join("w0.mem"))?;
+    let mut file_bias = File::create(dir.join("bias.mem"))?;
+
     for &scale in scales {
         writeln!(file_scales, "{:08X}", to_q8_24(scale))?;
     }
     let mut pos = 0;
     for module in &model.modules {
-        match module {
-            AnyModule::Linear(linear) => {
-                for o in 0..linear.out_sz {
-                    for w in 0..linear.in_sz {
-                        let code = to_t3(linear.weights.get(&[o, w]), scales[pos]);
-                        writeln!(file_weights, "{:02X}", code)?;
-                    }
-                    writeln!(file_bias, "{:08X}", to_q8_24(linear.bias.get(&[o])))?;
+        if let AnyModule::Linear(linear) = module {
+            for o in 0..linear.out_sz {
+                for w in 0..linear.in_sz {
+                    let code = to_t3(linear.weights.get(&[o, w]), scales[pos]);
+                    writeln!(file_weights, "{:02X}", code)?;
                 }
-                pos += 1;
+                writeln!(file_bias, "{:08X}", to_q8_24(linear.bias.get(&[o])))?;
             }
-            AnyModule::Activation(_) => {}
+            pos += 1;
         }
     }
     Ok(())
+}
+
+pub fn evaluate_q8_24_counts(
+    model: &Sequential,
+    scales: &[f32],
+    dataset: &[Data],
+) -> (usize, usize) {
+    assert!(!dataset.is_empty(), "cannot evaluate empty dataset");
+    let mut correct = 0usize;
+
+    for sample in dataset {
+        let input: Vec<f32> = (0..sample.input.numel())
+            .map(|i| sample.input.get(&[i]))
+            .collect();
+        let logits = forward_q8_24(model, scales, &input);
+
+        let pred_idx = logits
+            .iter()
+            .enumerate()
+            .skip(1)
+            .fold(
+                (0usize, logits[0]),
+                |(bi, bv), (i, &v)| {
+                    if v > bv { (i, v) } else { (bi, bv) }
+                },
+            )
+            .0;
+
+        let target_idx = (0..sample.target.numel())
+            .skip(1)
+            .fold((0usize, sample.target.get(&[0])), |(bi, bv), i| {
+                let v = sample.target.get(&[i]);
+                if v > bv { (i, v) } else { (bi, bv) }
+            })
+            .0;
+
+        if pred_idx == target_idx {
+            correct += 1;
+        }
+    }
+    (correct, dataset.len())
 }
 pub fn export_inference(
     model: &Sequential,
