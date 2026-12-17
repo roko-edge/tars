@@ -11,7 +11,7 @@ use crate::sequential::Sequential;
 // Wilcoxon,
 // Friedman
 
-// Null hypotesis -> There is no probabilistic between the two analyzed groups
+// Null hypotesis -> There is no statistical discrepancy between the two analyzed groups
 // Alternative hypotesis -> ~Null hypotesis
 
 pub fn mcnemar_statistic(b: usize, c: usize, correction: bool) -> f64 {
@@ -69,10 +69,10 @@ pub fn contingency_matrix(
 }
 
 // Returns the numerical mcnemar test value by a contigency matrix
-pub fn mcnemar_from_matrix(contigency_matrix: Vec<Vec<i32>>) -> f64 {
+pub fn mcnemar_from_matrix(contigency_matrix: &[Vec<i32>], correction: bool) -> f64 {
     mcnemar_statistic(
         contigency_matrix[0][1] as usize, // b
         contigency_matrix[1][0] as usize, // c
-        false,
+        correction,
     )
 }
