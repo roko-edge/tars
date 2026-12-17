@@ -317,6 +317,12 @@ where
     }
 
     pub fn zip_map(&self, other: &Self, mut f: impl FnMut(T, T) -> T) -> Self {
+        assert_eq!(
+            self.shape, other.shape,
+            "shape mismatch in zip_map: {:?} vs {:?}",
+            self.shape, other.shape
+        );
+
         let numel = self.numel();
         if numel == 0 {
             return Self::from_vec(Vec::new(), self.shape.clone());
@@ -347,10 +353,12 @@ where
             "shape mismatch in zip_map_mut: {:?} vs {:?}",
             self.shape, other.shape
         );
+
         let numel = self.numel();
         if numel == 0 {
             return;
         }
+
         if let Some(dst) = self.as_mut_slice() {
             if let Some(rhs) = other.as_slice() {
                 for (d, r) in dst.iter_mut().zip(rhs.iter()) {
@@ -365,6 +373,7 @@ where
             }
             return;
         }
+
         let mut idx = vec![0usize; self.shape.len()];
         if let Some(dst_buf) = self.storage.as_mut_slice() {
             for _ in 0..numel {
@@ -374,6 +383,7 @@ where
             }
             return;
         }
+
         for _ in 0..numel {
             self.set(&idx, f(self.get(&idx), other.get(&idx)));
             Self::step_logical(&self.shape, &mut idx);
