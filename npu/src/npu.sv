@@ -58,7 +58,7 @@ module npu
   );
 
   npu_pkg::state_t state;
-  always_ff @(posedge clk or posedge rst) begin
+  always_ff @(posedge clk) begin
     if (rst) begin
       state <= npu_pkg::IDLE;
     end else begin

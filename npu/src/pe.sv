@@ -15,7 +15,7 @@ module pe (
   );
   logic [63:0] term;
   assign term = 64'(w_s ? 64'(-(33'(a))) : a);
-  always_ff @(posedge clk or posedge rst) begin
+  always_ff @(posedge clk) begin
     if (rst) begin
       accumulator <= 0;
     end else if (en) begin
