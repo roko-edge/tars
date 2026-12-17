@@ -1,4 +1,5 @@
 pub use crate::tensor_core::Tensor;
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct Data {
@@ -64,7 +65,12 @@ impl Batch {
 
 pub struct DataMiniBatches {
     data: Vec<Data>,
+    indices: Vec<usize>,
+    input_buf: Arc<Vec<f32>>,
+    target_buf: Arc<Vec<f32>>,
     batch_size: usize,
+    in_sz: usize,
+    out_sz: usize,
     seed: u64,
     epoch: u64,
 }
@@ -96,9 +102,23 @@ impl DataMiniBatches {
         assert!(batch_size > 0);
         assert!(!data.is_empty());
 
+        let in_sz = data[0].input.shape()[0];
+        let out_sz = data[0].target.shape()[0];
+        let cap_b = batch_size.min(data.len());
+
+        for s in data {
+            assert_eq!(s.input.shape(), &[in_sz]);
+            assert_eq!(s.target.shape(), &[out_sz]);
+        }
+
         Self {
             data: data.to_vec(),
+            indices: (0..data.len()).collect(),
+            input_buf: Arc::new(Vec::with_capacity(cap_b * in_sz)),
+            target_buf: Arc::new(Vec::with_capacity(cap_b * out_sz)),
             batch_size,
+            in_sz,
+            out_sz,
             seed,
             epoch: 0,
         }
@@ -109,16 +129,21 @@ impl DataMiniBatches {
         let mut rng = XorRandomizer::new(if seed == 0 { 1 } else { seed });
         self.epoch += 1;
 
-        let mut indices: Vec<usize> = (0..self.data.len()).collect();
-        for i in (1..indices.len()).rev() {
+        for i in 0..self.indices.len() {
+            self.indices[i] = i;
+        }
+        for i in (1..self.indices.len()).rev() {
             let j = (rng.next_rng() as usize) % (i + 1);
-            indices.swap(i, j);
+            self.indices.swap(i, j);
         }
 
         let data = &self.data;
+        let indices = &self.indices;
+        let input_buf = &mut self.input_buf;
+        let target_buf = &mut self.target_buf;
         let batch_size = self.batch_size;
-        let in_sz = data[0].input.shape()[0];
-        let out_sz = data[0].target.shape()[0];
+        let in_sz = self.in_sz;
+        let out_sz = self.out_sz;
         let mut pos = 0;
 
         std::iter::from_fn(move || {
@@ -128,21 +153,21 @@ impl DataMiniBatches {
             let end = (pos + batch_size).min(indices.len());
             let b = end - pos;
 
-            let mut inputs = Vec::with_capacity(b * in_sz);
-            let mut targets = Vec::with_capacity(b * out_sz);
+            let inputs = Arc::make_mut(input_buf);
+            let targets = Arc::make_mut(target_buf);
+            inputs.clear();
+            targets.clear();
 
             for &i in &indices[pos..end] {
                 let s = &data[i];
-                assert_eq!(s.input.shape(), &[in_sz]);
-                assert_eq!(s.target.shape(), &[out_sz]);
-                Batch::push_tensor(&mut inputs, &s.input);
-                Batch::push_tensor(&mut targets, &s.target);
+                Batch::push_tensor(inputs, &s.input);
+                Batch::push_tensor(targets, &s.target);
             }
             pos = end;
 
             Some(Batch {
-                input: Tensor::from_vec(inputs, vec![b, in_sz]),
-                target: Tensor::from_vec(targets, vec![b, out_sz]),
+                input: Tensor::new(Arc::clone(input_buf), vec![b, in_sz]),
+                target: Tensor::new(Arc::clone(target_buf), vec![b, out_sz]),
             })
         })
     }
