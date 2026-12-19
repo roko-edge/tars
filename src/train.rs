@@ -15,7 +15,7 @@ pub use schedule::*;
 use std::fmt::Debug;
 
 use std::time::Duration;
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct TrainSummary {
     pub epochs: usize,
     pub duration: Duration,

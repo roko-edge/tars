@@ -1,16 +1,21 @@
 use crate::format::{begin_section, pretty, write_banner, write_field, write_rule};
 use crate::{AnyModule, Data, Decision, Sequential, TrainSummary};
+use serde::Serialize;
 use std::fmt;
+use std::fs::File;
+use std::io::{BufWriter, Result, Write};
+use std::path::Path;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct QuantizedMetrics {
+    #[serde(skip)]
     pub model: Sequential,
     pub scales: Vec<f32>,
     pub accuracy: Option<f32>,
     pub sparsity: Option<(f32, Vec<f32>)>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct SizeMetrics {
     pub weights: usize,
     pub biases: usize,
@@ -51,8 +56,9 @@ impl SizeMetrics {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ModelReport<'a> {
+    #[serde(skip)]
     model: &'a Sequential,
     pub train: Option<TrainSummary>,
     pub f32_accuracy: Option<f32>,
@@ -113,9 +119,11 @@ impl<'a> ModelReport<'a> {
     pub fn ternary_accuracy(&self) -> Option<f32> {
         self.quantized.as_ref()?.accuracy
     }
+
     pub fn delta(&self) -> Option<f32> {
         Some(self.ternary_accuracy()? - self.f32_accuracy?)
     }
+
     fn ternary_mode(&self) -> &'static str {
         if self.train.as_ref().is_some_and(|t| t.qat) {
             "QAT"
@@ -171,6 +179,7 @@ impl ModelReport<'_> {
         }
         Ok(())
     }
+
     fn fmt_sparsity(f: &mut fmt::Formatter<'_>, total_sp: f32, layer_sp: &[f32]) -> fmt::Result {
         write_field(f, "Total", format_args!("{:.2}%", total_sp * 100.0))?;
         write_field(
@@ -187,6 +196,7 @@ impl ModelReport<'_> {
             }),
         )
     }
+
     fn fmt_size(f: &mut fmt::Formatter<'_>, s: &SizeMetrics) -> fmt::Result {
         write_field(
             f,
@@ -211,6 +221,21 @@ impl ModelReport<'_> {
     }
 }
 
+impl ModelReport<'_> {
+    pub fn write_json(&self, w: &mut impl Write) -> Result<()> {
+        serde_json::to_writer_pretty(&mut *w, self)?;
+        writeln!(w)
+    }
+
+    pub fn export_json(self, path: impl AsRef<Path>) -> Result<Self> {
+        let file = File::create(path)?;
+        let mut writer = BufWriter::new(file);
+        let _ = self.write_json(&mut writer); // !
+        writer.flush()?;
+        Ok(self)
+    }
+}
+
 impl fmt::Display for ModelReport<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write_banner(f, "TARS EVALUATION REPORT")?;
@@ -221,16 +246,19 @@ impl fmt::Display for ModelReport<'_> {
             begin_section(f, "Train", &mut has_section)?;
             self.fmt_train(f, t)?;
         }
+
         if self.f32_accuracy.is_some() || self.ternary_accuracy().is_some() {
             begin_section(f, "Accuracy", &mut has_section)?;
             self.fmt_accuracy(f)?;
         }
+
         if let Some((total_sp, layer_sp)) =
             self.quantized.as_ref().and_then(|q| q.sparsity.as_ref())
         {
             begin_section(f, "Sparsity", &mut has_section)?;
             Self::fmt_sparsity(f, *total_sp, layer_sp)?;
         }
+
         if let Some(s) = &self.size {
             begin_section(f, "Size", &mut has_section)?;
             Self::fmt_size(f, s)?;
