@@ -1,4 +1,4 @@
-use crate::act_functions::{relu, sigmoidf};
+use crate::act_functions::{relu, sigmoidf, siluf};
 use crate::modules::Module;
 use crate::tensor_core::Tensor;
 
@@ -6,6 +6,7 @@ use crate::tensor_core::Tensor;
 pub enum Activation {
     Relu,
     Sigmoid,
+    Silu,
 }
 
 impl Module for Activation {
@@ -13,6 +14,7 @@ impl Module for Activation {
         input.map(|z| match self {
             Activation::Relu => relu(z),
             Activation::Sigmoid => sigmoidf(z),
+            Activation::Silu => siluf(z),
         })
     }
 }
