@@ -77,40 +77,60 @@ pub fn backward_with_delta(
                 }
             }
 
-            AnyModule::Activation(activation) => {
+             AnyModule::Activation(activation) => {
                 if !delta.is_contiguous() {
                     delta = delta.make_contiguous()
                 };
 
                 let d_slice = delta.as_mut_slice().unwrap();
-
-                let a_tensor = cache.module_output(m);
-                let a_temp;
-                let a_slice = if let Some(s) = a_tensor.as_slice() {
-                    s
-                } else {
-                    a_temp = a_tensor.make_contiguous();
-                    a_temp.as_slice().unwrap()
-                };
-
                 match activation {
-                    Activation::Relu => {
-                        for (d, &z) in d_slice.iter_mut().zip(a_slice.iter()) {
-                            if z <= 0.0 {
-                                *d = 0.0;
+                    Activation::Relu | Activation::Sigmoid => {
+                        let a_tensor = cache.module_output(m);
+                        let a_temp;
+                        let a_slice = if let Some(s) = a_tensor.as_slice() {
+                            s
+                        } else {
+                            a_temp = a_tensor.make_contiguous();
+                            a_temp.as_slice().unwrap()
+                        };
+
+                        match activation {
+                            Activation::Relu => {
+                                for (d, &z) in d_slice.iter_mut().zip(a_slice.iter()) {
+                                    if z <= 0.0 {
+                                        *d = 0.0;
+                                    }
+                                }
                             }
+
+                            Activation::Sigmoid => {
+                                for (d, &a) in d_slice.iter_mut().zip(a_slice.iter()) {
+                                    *d *= a * (1.0 - a);
+                                }
+                            }
+                            //tells the program that the option Silu in this case(Relu or Sigmoid)
+                            //will never happen
+                            _ => unreachable!(),
                         }
                     }
 
-                    Activation::Sigmoid => {
-                        for (d, &a) in d_slice.iter_mut().zip(a_slice.iter()) {
-                            *d *= a * (1.0 - a);
+                    Activation::Silu => {
+                        let z_tensor = &cache.module_input(m);
+                        let z_temp;
+                        let z_slice = if let Some(s) = z_tensor.as_slice() {
+                            s
+                        } else {
+                            z_temp = z_tensor.make_contiguous();
+                            z_temp.as_slice().unwrap()
+                        };
+                        for (d, &inp) in d_slice.iter_mut().zip(z_slice.iter()) {
+                            let s = 1.0 / (1.0 + (-inp).exp());
+                            *d *= s * (1.0 + inp * (1.0 - s));
                         }
                     }
                 }
             }
         }
     }
-
     grad
 }
