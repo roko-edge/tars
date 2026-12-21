@@ -16,3 +16,12 @@ pub fn relu(x: f32) -> f32 {
 pub fn relu_deriv_from_z(z: f32) -> f32 {
     if z > 0.0 { 1.0 } else { 0.0 }
 }
+
+pub fn siluf(x: f32) -> f32 {
+    x * sigmoidf(x)
+}
+
+pub fn silu_derivative_form(z: f32) -> f32 {
+    let s = sigmoidf(z);
+    s + z * sigmoidf_deriv_from_a(s)
+}
