@@ -103,6 +103,12 @@ impl Sequential {
             .push(AnyModule::Activation(Activation::Sigmoid));
         self
     }
+    
+    pub fn silu(mut self) -> Self {
+        self.modules.push(AnyModule::Activation(Activation::Silu));
+        self
+    }
+    
     pub fn forward_cache(&self, input: &Tensor<f32>) -> ForwardCache {
         let mut cache = ForwardCache::with_capacity(self.modules.len() + 1);
         cache.trace.push(input.clone());
@@ -270,6 +276,7 @@ impl std::fmt::Display for Sequential {
                 AnyModule::Linear(l) => write!(f, "{sep}Linear({}, {})", l.in_sz, l.out_sz)?,
                 AnyModule::Activation(Activation::Relu) => write!(f, "{sep}ReLU")?,
                 AnyModule::Activation(Activation::Sigmoid) => write!(f, "{sep}Sigmoid")?,
+                AnyModule::Activation(Activation::Silu) => write!(f, "{sep}SiLU")?,
             }
             sep = " -> ";
         }
