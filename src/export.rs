@@ -58,6 +58,9 @@ pub fn forward_q8_24(model: &Sequential, scales: &[f32], input: &[f32]) -> Vec<i
             AnyModule::Activation(Activation::Sigmoid) => {
                 unimplemented!("Sigmoid is not implemented in NPU RTL yet");
             }
+            AnyModule::Activation(Activation::Silu) => {
+                unimplemented!("SiLU is not implemented in NPU RTL yet");
+            }
         }
     }
     act
