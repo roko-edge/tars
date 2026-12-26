@@ -26,10 +26,9 @@ and Q8.24 epilogue rescaling. [MNIST example](../../examples/mnist.rs) · [Exper
 | `target.mem` | `export_inference` | Signed Q8.24 words produced by `forward_q8_24`, in sample order and then output order. | Tier 2 exact parity expectations |
 
 The canonical encoder emits `00` for zero, `01` for +1, and `10` for −1.
-The decoder also accepts `11` as zero. `to_q8_24` scales by $2^{24}$, truncates
-toward zero and saturates through the signed integer cast before preserving
-the word bits; the release encoder is ties-to-even (decided 2026-12-04), and
-replacing the truncating cast is pending. The RTL epilogue and `forward_q8_24` both use an arithmetic
+The decoder also accepts `11` as zero. `to_q8_24` scales by $2^{24}$, rounds
+half to even (`round_ties_even()`, PR `#79`), and saturates through the signed
+32-bit cast before preserving the word bits. The RTL epilogue and `forward_q8_24` both use an arithmetic
 right shift (`>> 24`) with `sat_i32` saturations when rescaling the wide
 accumulator product. [Quantization encoding](specs/QUANT.md#2-canonical-hardware-code-serialization) ·
 [Q8.24 arithmetic](specs/ARITHMETIC_Q8_24.md)
@@ -63,11 +62,15 @@ outputs, matching `npu.sv` (`H = 128`) and the v0.1.0 target `784 → 128 → 10
 - **[DECIDED] Topology target.** The v0.1.0 release target is `784 → 128 → 10`,
   matching `npu.sv` (`H = 128`), `tb_parity.sv`, and `examples/mnist.rs` (`lint`,
   `test-core`, and `test-parity` verified).
-- **[PENDING] Artifact validation and separation.** `forward_q8_24` lives in
-  `src/export.rs` alongside `to_q8_24` and `to_t3`, `to_q8_24` truncates rather
-  than using ties-to-even, and exporters accept scales by position on fixed
-  `npu/data/` paths without validating layer dimensions against the assembled
-  wrapper.
+- **[DECIDED / IMPLEMENTED]** `to_q8_24` uses `round_ties_even()`,
+  `validate_npu_model` validates layer shapes and rejects unsupported
+  activations (`Sigmoid`, `SiLU`), and `export_quantized_model_to` /
+  `Sequential::export_npu(dir)` emit to an explicit output directory (PRs `#79`,
+  `#83`).
+- **[PENDING] Export unit tests.** Adding `#[cfg(test)]` unit tests in
+  `src/export.rs` covering `to_q8_24`, `epilogue_q8_24`, `validate_npu_model`,
+  and a hand-calculated `forward_q8_24` fixture remains required before tagging
+  `v0.1.0` (`LOG-009`).
 - **[DECIDED] Wrapper scope.** The v0.1.0 wrapper assembles two engines with
   elaboration-time dimensions. The files above contain parameter and
   inference data. `program.mem` and the programmable sequencer belong to

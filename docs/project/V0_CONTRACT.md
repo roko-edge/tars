@@ -22,7 +22,7 @@ visualization requirements, and research logging protocol for TARS Release v0.1.
 
 ## 2. Core Library Architecture and Functional Capabilities
 
-TARS v0.1.0 must be structured as an elegant, clean Rust crate (`tars`) with a public API designed for future extensibility (CNNs, Closed-Form Continuous / CfC networks, Neural ODEs).
+TARS v0.1.0 must be structured as an elegant, clean Rust crate (`tars`) with a public API designed for future extensibility (ternary CNNs, `#![no_std]` embedded inference, GPU training via `cubecl`, and DAG topologies per [`LOG-009`](research/LOG-009-v010_release_dispositions_and_post_v0_roadmap.md)).
 
 ```text
 tars/
@@ -71,7 +71,7 @@ which owns their contract.
 - Multi-cycle **Layer Engine FSM** in SystemVerilog capable of processing $784 \to H \to 10$ layer shapes.
 - The v0.1.0 MNIST release topology is $784 \to 128 \to 10$; the NPU wrapper parameters must match this shape.
 - **Ternary-only release engine:** 2-bit dense ternary weights with conditional add/sub/zero accumulation, a Q8.24 activation substrate, and the per-layer scale $W_0$ applied in the epilogue before the bias. The dense Q8.24 weight mode is not implemented in the release engine; the single-layer Q8.24 prototype was replaced in the source tree by the ternary engine (October 2026) and is retained in repository history as the development substrate and as the synthesis baseline for resource and energy comparisons (maintainer decision, October 2026).
-- Layer-descriptor modes are reserved: `mode = 0` (dense Q8.24, unused), `mode = 1` (dense ternary, release), `mode = 2` (zero-skipping, v0.2.0), `mode = 3` (int8, future phase).
+- Layer-descriptor modes are reserved: `mode = 0` (dense Q8.24, unused), `mode = 1` (dense ternary, release), `mode = 2` (reserved per `LOG-006`/`LOG-009`, unscheduled on the public roadmap), `mode = 3` (int8, future phase).
 - Signed 64-bit accumulator for the full ternary dot product. The epilogue
   saturates after rescaling and again after bias addition.
   [Arithmetic contract](../engineering/specs/ARITHMETIC_Q8_24.md#32-accumulation)
@@ -79,7 +79,7 @@ which owns their contract.
   independent Rust integer reference with zero mismatched output words.
 
 ### 2.4 Tensorized Analytical Backpropagation
-- Pure tensor-based **analytical** gradient computation (`backward()`), eliminating all `Vec<Vec<f32>>` allocations. Each `Module` implements its own `backward` under the composite trait contract; no operation-graph autodiff engine is included in v0.1.0 (deferred to v1.0+, Section 5).
+- Pure tensor-based **analytical** gradient computation (`backward()`), eliminating all `Vec<Vec<f32>>` allocations. Per [`LOG-009`](research/LOG-009-v010_release_dispositions_and_post_v0_roadmap.md) (2026-12-26), `v0.1.0` ships with the verified `backward_with_delta` pass (`src/optim/grad.rs`), and polymorphic module-local `Module::backward` is deferred to the opening PR of `v0.2.0` alongside `Conv2d`/`MaxPool2d`. No operation-graph autodiff engine is included in v0.1.0 (deferred to v1.0+, Section 5).
 - Quantizer gradients follow the straight-through estimator. Numerical
   gradient regressions compare the analytical weights and bias gradients
   against finite differences on the `F32` graph with quantization disabled.
@@ -87,6 +87,8 @@ which owns their contract.
 ---
 
 ## 3. Visualization and Observability Specifications
+
+**Amended 2026-12-26 (`LOG-009`):** Deferred from `v0.1.0` to **`v0.1.1`** behind an optional `viz` Cargo feature; see [`LOG-009`](research/LOG-009-v010_release_dispositions_and_post_v0_roadmap.md) and [`VISUALIZATION.md`](../VISUALIZATION.md).
 
 The visualization subsystem (`src/view/`) must enhance the topology renderer:
 
@@ -128,10 +130,10 @@ Each log entry must follow a standardized academic structure:
 
 ## 5. Future-Proofing Invariants (Preparing for v1.0+)
 
-To ensure v0.1.0 abstractions seamlessly scale to CNNs, Closed-Form Continuous (CfC) networks, and Neural ODEs:
+To ensure v0.1.0 abstractions seamlessly scale to ternary CNNs, residual DAG topologies, and automated hardware elaboration:
 
 1. **Graph Agnosticism:** The `Module` trait must enforce `forward(&self, input: &Tensor) -> Tensor` without assuming 1D or 2D vector shapes.
-2. **Tensor Dimensionality:** `Tensor` must support arbitrary rank $N \ge 1$ (e.g., $B \times C \times H \times W$ for CNNs, $B \times T \times D$ for sequence/CfC networks).
+2. **Tensor Dimensionality:** `Tensor` must support arbitrary rank $N \ge 1$ (e.g., $N \times C \times H \times W$ for ternary CNNs in `v0.2.0`).
 3. **Intermediate Representation (IR):** The `HardwareManifest` exported by `Model` must represent layers as a directed acyclic graph (DAG) of tensor operations, not hard-coded linear chains.
 
 ---
@@ -142,11 +144,11 @@ To ensure v0.1.0 abstractions seamlessly scale to CNNs, Closed-Form Continuous (
 
 | Version | Scope |
 |---|---|
-| **v0.1.0** | MNIST $784 \to 128 \to 10$ with the f32 reference model ($\ge 95\%$) and the ternary release gate ($> 90\%$ on the bit-exact path); ternary-only NPU engine with bit-exact parity; exporter formats: Q8.24 serialization and dense ternary (`mode = 1`); visualization (Section 3) and research logging (Section 4). |
-| **v0.1.1** | Programmable top with a sequencer, `program.mem` and activation banks, per LOG-008. |
-| **v0.2.0** | `mode = 2` zero-skipping ternary inference ([`research/LOG-006`](research/LOG-006-ternary_zero_skipping_encoding.md)), admitted under the compatibility rules of LOG-007, Section 2.4. The int8 (`I8`/`mode = 3`) capability may enter this phase, with embedded and microcontroller inference as its prospective consumer. |
-| **v0.3.0** | GPU training via cubecl (Vulkan) with custom ternary kernels, per [`engineering/FUTURE_TARGETS.md`](../engineering/FUTURE_TARGETS.md). The device dimension remains compile-time and feature-gated; the golden reference stays CPU-deterministic. |
-| **v1.0+** | Architectural expansion era (Section 5): CNNs, CfC networks, Neural ODEs, DAG topologies, arbitrary-rank tensors, and an operation-level autodiff engine. |
+| **v0.1.0** | MNIST $784 \to 128 \to 10$ with the f32 reference model ($\ge 95\%$) and the ternary release gate ($> 90\%$ on the bit-exact Q8.24 path); dense ternary NPU engine (`mode = 1`) with zero-mismatch parity; research logging (Section 4) and `crates.io` publication. Visualization (`viz`), recursive `Module::backward`, and Urbana `100 MHz` board wrapper closure are moved to `v0.1.1`/`v0.2.0` per [`LOG-009`](research/LOG-009-v010_release_dispositions_and_post_v0_roadmap.md). |
+| **v0.1.1** | Programmable NPU top with sequencer, `program.mem`, and ping-pong activation banks (`tb_shell`), Urbana `100 MHz` timing closure (`WNS >= 0`), `tars-core` (`#![no_std]` pure integer/ternary inference), and optional `viz` feature (Section 3). |
+| **v0.2.0 / v0.2.1** | **Ternary CNN co-design** ([`CNN_TERNARY.md`](../engineering/specs/CNN_TERNARY.md)): 4D `NCHW` tensors, recursive `Module::backward`, `Conv2d` (QAT/STE), `MaxPool2d`, `Flatten`, `forward_q8_24` conv reference (`v0.2.0`, MNIST 2D & Fashion-MNIST), followed by `conv_engine.sv` / `pool_engine.sv` RTL and Urbana synthesis (`v0.2.1`). |
+| **v0.3.0** | GPU training via `cubecl` (Vulkan) with custom ternary kernels ([`engineering/FUTURE_TARGETS.md`](../engineering/FUTURE_TARGETS.md)), `BatchNorm2d` export folding, `GlobalAvgPool`, and CIFAR-10 benchmark. The golden reference stays CPU-deterministic. |
+| **v1.0+** | `Model<M>` DAG topologies (`ResidualBlock`), manifest-to-RTL elaboration generator ([`NPU_SPECIALIZATION_PROPOSAL.md`](../engineering/NPU_SPECIALIZATION_PROPOSAL.md)), and SemVer 1.0 API stability. |
 
 AdamW (`Adam::w`) is the reference optimizer for the v0.1.0 MNIST baseline.
 
@@ -157,7 +159,7 @@ AdamW (`Adam::w`) is the reference optimizer for the v0.1.0 MNIST baseline.
 | Training mode | `F32` training or quantization-aware ternary training; both operate on latent `F32` master weights |
 | Element type | The compile-time `T` of `Tensor<T>`: `f32` in the current phase, `T3` in the v0.1.0 arc, `i8` deferred; `DType` is the one-byte wire tag derived from `T` |
 | Export format | Q8.24 words or dense ternary words written under `npu/data/` from the layer manifest |
-| NPU mode | Layer-descriptor field: 0 (dense Q8.24, reserved), 1 (dense ternary, release), 2 (zero-skipping, v0.2.0), 3 (int8, future) |
+| NPU mode | Layer-descriptor field: 0 (dense Q8.24, reserved), 1 (dense ternary, release), 2 (reserved per `LOG-006`/`LOG-009`, unscheduled), 3 (int8, future) |
 
 An element type without an implementation cannot be constructed: absence is enforced
 at compile time rather than diagnosed at runtime. The `i8` wire tag is retained for
@@ -165,4 +167,4 @@ artifact stability, under the same rule as the reserved descriptor `mode = 3`.
 
 ### 6.3 Research Claim Discipline
 
-Published results must separate measured values, tool-derived estimates, and cited constants. Accuracy claims carry a 95% Wilson score interval for the binomial accuracy proportion (decided 2026-12-04) over the MNIST validation set and a paired comparison (McNemar) between the f32 and ternary classifiers over identical inputs. Energy figures are estimates: exact operation counts and cycle counts from simulation, synthesis reports under a declared flow, and per-operation energy classes cited from the literature. Cycle-count parity between dense modes must not be presented as a latency advantage of ternary inference; the latency claim belongs to zero-skipping in v0.2.0.
+Published results must separate measured values, tool-derived estimates, and cited constants. Accuracy claims carry a 95% Wilson score interval for the binomial accuracy proportion (decided 2026-12-04) over the held-out test set and a paired comparison (exact conditional McNemar) between the f32 and ternary classifiers over identical inputs. Energy figures are estimates: exact operation counts and cycle counts from simulation, synthesis reports under a declared flow, and per-operation energy classes cited from the literature. Cycle-count parity between dense modes must not be presented as a latency advantage of ternary inference.

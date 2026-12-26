@@ -7,6 +7,7 @@ explicit deviations.
 | Specification | Subject | Status |
 |---|---|---|
 | [`ARITHMETIC_Q8_24.md`](ARITHMETIC_Q8_24.md) | Fixed-point encoding, arithmetic, and parity protocol | Target contract with documented current deviations |
+| [`CNN_TERNARY.md`](CNN_TERNARY.md) | Ternary CNN software layers, quantization ablations, and `conv_engine.sv` RTL co-design (`v0.2.0`/`v0.2.1`) | Target specification (`[PROPOSED]`, scheduled per `LOG-009`) |
 | [`MODEL_TRAIT.md`](MODEL_TRAIT.md) | Tensor-based module hierarchy and model container | Target architecture |
 | [`QUANT.md`](QUANT.md) | Weight quantization, $W_0$ scaling, canonical emitter, and STE | Normative contract |
 | [`TENSOR.md`](TENSOR.md) | Tensor storage, views, mutation, and broadcasting | Target contract with a per-operation implementation status |
