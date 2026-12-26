@@ -12,6 +12,7 @@ library and do not establish that planned features are implemented.
 |---|---|---|
 | Inspect implementation progress | [`STATUS.md`](STATUS.md) | Snapshot of components, commands, and limitations |
 | Review planned work and ownership | [`ROADMAP.md`](ROADMAP.md) | Active assignments, domain ownership, and work-package IDs |
+| Review 2027+ milestones, evaluation & launch | [`FUTURE_PLAN_2027.md`](FUTURE_PLAN_2027.md) | Phased roadmap (`v0.1.0`–`v1.0.0`), ternary CNN goals, evaluation protocol, and 3-wave launch plan |
 | Deliver and harden v0.1.0 | [`V0_DELIVERY_PLAN.md`](V0_DELIVERY_PLAN.md) | Required release evidence, proposed quality work, dependencies, and scope conflicts |
 | Review the tensor core delivery plan | [`TENSOR_PHASE_B.md`](TENSOR_PHASE_B.md) | Work packages, defect backlog, and test matrix for the tensor core |
 | Review the v0.1.0 target | [`V0_CONTRACT.md`](V0_CONTRACT.md) | Release acceptance criteria and future capabilities |

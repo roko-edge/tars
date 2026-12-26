@@ -113,7 +113,7 @@ ports. A board wrapper must supply the selected weights, scales, biases, and
 input activations through those ports. The versioned flow provides simulation
 and lint commands. Board inference requires a matching local integration and
 observed results for that hardware build.
-[Board evidence requirements](../project/V0_DELIVERY_PLAN.md#33-what-should-roko-be-able-to-consume-proposed)
+[Board evidence requirements](../project/V0_DELIVERY_PLAN.md#33-what-should-downstream-embedded-consumers-be-able-to-use-proposed)
 
 The activation unit implements ReLU only. Selecting sigmoid (`activation = 2`) routes
 the saturated sum unchanged, so the sigmoid output layer of the built-in experiments

@@ -160,7 +160,7 @@ re-enter the documentation.
 | $W_0$ | Per-layer Q8.24 scale applied by the epilogue before the bias; one scalar per layer in v0.1.0 | "the scale" (ambiguous with quantization step $\Delta$) |
 | Ternary decode | The map $v = b_0 - b_1$ over a 2-bit weight code; all four codes valid (`2'b11` is the redundant zero) | "active flag + sign" (retired encoding) |
 | Dense ternary (`mode = 1`) | The release weight stream: one 2-bit code per weight, no skip tokens | — |
-| Sparse tokens (`mode = 2`) | The five-bit `(skip, sign)` stream of LOG-006; v0.2.0, decoded by a future `sparse_frontend` | "zero-skip mode" (fine), "reserved dense code" (retired) |
+| Sparse tokens (`mode = 2`) | The five-bit `(skip, sign)` stream of LOG-006; reserved in the layer descriptor and unscheduled on the public roadmap per `LOG-009` | "zero-skip mode" (fine), "reserved dense code" (retired) |
 | Handshake | The `start`/`done` pair; the full contract (seven clauses, boundaries, gates) is owned by [`PROTOCOL.md`](PROTOCOL.md) | "busy" (the pre-October 2026 two-state FSM used `BUSY`; retired) |
 | Request event | A rising `start` edge: one inference request; consumers MUST emit one-cycle pulses (PROTOCOL.md, clause 1) | — |
 | Done pulse | The one-cycle completion pulse aligned with the last `result[]` write; `result[]` is valid on that cycle and holds until the next accepted request (PROTOCOL.md, clauses 2–3) | "done level" (retired: caused re-trigger loops) |

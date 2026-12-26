@@ -31,7 +31,7 @@ cost is data — the layer program and the memory streams — never structure.
 | Degree | Resolves | Mechanism | v0.1.0 state |
 |---|---|---|---|
 | Elaboration-time sizing | Datapath width (computation lanes), bank depths, engine count | Parameters set from the manifest at build | The lane count is a named parameter (value one); banks sized for the MNIST shapes |
-| Structural selection | Which engine modules exist: dense ternary (`mode = 1`), zero-skipping (`mode = 2`), int8 (`mode = 3`), future convolution and CfC engines | Engine modules instantiated per manifest; the layer-descriptor `mode` field is the dispatch seed | Mode 1 ships; modes 2 and 3 are reserved in the descriptor |
+| Structural selection | Which engine modules exist: dense ternary (`mode = 1`), ternary convolution (`conv_engine.sv`, `v0.2.1`), pooling, int8 (`mode = 3`), and reserved `mode = 2` | Engine modules instantiated per manifest; the layer-descriptor `mode` field is the dispatch seed | Mode 1 ships; modes 2 and 3 are reserved in the descriptor (`LOG-009`) |
 | Runtime programming | Execution of the layer sequence: shapes, scales, streams | The layer program (`program.mem`) read by the top sequencer | Deferred to v0.1.1 (LOG-008). v0.1.0 connects two engines in `npu.sv`. |
 
 The input of a future generator is the hardware manifest — the directed acyclic

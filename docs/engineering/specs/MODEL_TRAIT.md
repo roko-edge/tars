@@ -6,8 +6,9 @@
 v0.1.0 scope; `Model<M>` is deferred until a non-sequential topology exists
 (maintainer decision, October 2026), with parameter tracking and manifest extraction
 served by `Sequential` in the interim. Fluent construction of `Sequential`
-is part of the v0.1.0 scope (Section 2.2). The `backward` operation is a pending
-contract addition under the same composite design: recursive like `forward`,
+is part of the v0.1.0 scope (Section 2.2). The `backward` operation is deferred to the opening PR of `v0.2.0` per
+[`LOG-009`](../../project/research/LOG-009-v010_release_dispositions_and_post_v0_roadmap.md)
+(2026-12-26) alongside `Conv2d`/`MaxPool2d`: recursive like `forward`,
 returning parameter gradients aligned with `parameters()` and applying the
 straight-through estimator to quantizers. Its data dependency is fixed by the
 maintainer position of October 2026: the composite records, during the forward
@@ -42,7 +43,7 @@ inside a monolithic `Sequential` struct storing `Vec<AnyModule>`. This structure
 several limitations:
 
 1. **Topology Rigidity:** Cannot represent branching graphs, skip-connections (e.g., ResNet),
-   or recurrent/continuous-time architectures (e.g., Liquid/CfC networks).
+   or multi-branch residual topologies.
 2. **Type Erasure Overhead:** Relies on manual enum dispatch (`AnyModule`) rather than
    trait-based polymorphism or statically typed pipelines.
 3. **Hardware Coupling:** Prevents clean separation between internal Rust execution
@@ -108,7 +109,7 @@ Section 4.
 By restricting `Module` to an abstract trait interface, future architectural expansions
 require no changes to the training container or optimizer:
 
-- **Convolutional Layers (`Conv2d`):** Implements `Module`, exposing kernel weights and bias parameters.
-- **Closed-Form Continuous Cells (`CfcCell`):** Implements `Module`, handling state transition and input concatenation.
-- **Branching Networks (`DagModel`):** Implements `Module`, executing a directed acyclic graph of submodules.
+- **Convolutional Layers (`Conv2d`, `v0.2.0`):** Implements `Module`, exposing kernel weights and bias parameters ([`CNN_TERNARY.md`](CNN_TERNARY.md)).
+- **Pooling & Shape Layers (`MaxPool2d`, `GlobalAvgPool`, `Flatten`):** Implements `Module` for 4D `NCHW` spatial hierarchies.
+- **Branching Networks (`DagModel`, `ResidualBlock`, `v1.0+`):** Implements `Module`, executing a directed acyclic graph of submodules.
 - **Static Composition:** A type-level composition, in which the layer sequence is a static structure and the trait-object hop of `Vec<Box<dyn Module>>` disappears, is a future direction consistent with the compile-time-first stance of the project; it is outside the v0.1.0 scope.

@@ -23,5 +23,6 @@ project plans. The scope of each destination identifies which question it answer
 | Question | Start here |
 |---|---|
 | What must v0.1.0 verify? | [Release acceptance](project/V0_CONTRACT.md) · [Evidence and conflicts](project/V0_DELIVERY_PLAN.md) |
+| What is planned after v0.1.0 (CNNs, `no_std`, GPU)? | [2027+ plan](project/FUTURE_PLAN_2027.md) · [Ternary CNN spec](engineering/specs/CNN_TERNARY.md) · [LOG-009](project/research/LOG-009-v010_release_dispositions_and_post_v0_roadmap.md) |
 | Who owns the work and what is pending? | [Project records](project/README.md) |
 | How are benchmark runs recorded? | [Proposed run protocol](EXPERIMENTS.md#how-should-benchmark-runs-be-recorded-proposed) |

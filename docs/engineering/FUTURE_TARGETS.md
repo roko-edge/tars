@@ -19,10 +19,11 @@ GPU phase.
 
 | Target | Phase | Role |
 |---|---|---|
-| NPU inference | v0.1.0 (release) | Bit-exact execution of the ternary model |
-| CPU inference, embedded and microcontroller | v0.2.0+ | Host-side and MCU execution of the quantized model through the bit-exact simulator (a pure-Rust, `no_std` with `alloc` runtime); the first prospective consumer of the reserved `I8` variant |
-| GPU training (Vulkan through cubecl, custom ternary kernels) | v0.3.0 (proposed) | Training acceleration and research iteration on commodity GPUs |
-| CPU golden reference | Permanent | The bit-exact simulator never runs on GPU; determinism is the product |
+| NPU inference (dense MLP) | v0.1.0 / v0.1.1 | Bit-exact execution of dense ternary MLP (`v0.1.0` wrapper; `v0.1.1` programmable top + Urbana `100 MHz`) |
+| CPU / MCU embedded inference (`tars-core`) | v0.1.1+ | Pure-Rust `#![no_std]` bit-exact ternary/Q8.24 inference crate for microcontrollers and host edge targets; first prospective consumer of reserved `I8` |
+| Ternary CNN co-design (CPU + NPU RTL) | v0.2.0 / v0.2.1 | 4D `NCHW` `Conv2d` + `MaxPool2d` + `Flatten` (`v0.2.0`) and `conv_engine.sv` / `pool_engine.sv` reusing `pe.sv`/`epilogue.sv` (`v0.2.1`) |
+| GPU training (Vulkan through `cubecl`, custom ternary kernels) | v0.3.0 | Training acceleration for deeper ternary CNNs (e.g., CIFAR-10) on commodity GPUs |
+| CPU golden reference | Permanent | The bit-exact integer simulator never runs on GPU; determinism is the product |
 
 ---
 
@@ -33,12 +34,13 @@ cubecl directly, or training through burn's module layer over cubecl. The choice
 deferred to the GPU-phase kickoff and recorded there; the invariance rules of
 Section 3 are held so that either path is a bounded addition rather than a redesign.
 
-**Maintainer decision (2026-11-26) [DECIDED]:** Generic training acceleration beyond
-single-CPU v0.1.0 baselines prioritizes **GPU via `cubecl` (`vulkan`)** in `v0.3.0`,
-after closing the `v0.1.0` validation and bit-exact Q8.24 parity gates and the
-`v0.2.0` `no_std + alloc` / zero-skipping inference milestones. **Browser-based
+**Maintainer decision (2026-11-26, updated 2026-12-26 per `LOG-009`) [DECIDED]:** Generic training acceleration beyond
+single-CPU baselines prioritizes **GPU via `cubecl` (`vulkan`)** in `v0.3.0`,
+after closing the `v0.1.0` validation and bit-exact Q8.24 parity gates, the
+`v0.1.1` programmable NPU top and `tars-core` `#![no_std]` crate, and the
+`v0.2.0`/`v0.2.1` ternary CNN software and RTL milestones. **Browser-based
 distributed training over WebAssembly is outside the TARS roadmap:** the
-allocation-only rule in Section 3 preserves `no_std + alloc` portability for
+allocation-only rule in Section 3 preserves `no_std` portability for
 embedded targets and deterministic CPU evaluation rather than distributed browser
 gradient training. GPU backends are evaluated by end-to-end training wall time and
 parity in held-out accuracy against the CPU reference.
@@ -106,7 +108,8 @@ The consequences worth recording now:
 
 | Phase | Scope |
 |---|---|
-| v0.1.0 | Unchanged: MNIST ternary release, bit-exact parity, tag gate |
-| v0.2.0 | Unchanged: zero-skipping; `I8` may enter with the embedded-inference consumer |
-| v0.3.0 (proposed) | GPU training via cubecl with custom ternary kernels; device dimension admitted as a compile-time, feature-gated axis |
-| v1.0+ | Unchanged: architectural expansion (CNNs, CfC, Neural ODEs, DAG, autodiff); per-network NPU assembly per [`NPU_SPECIALIZATION_PROPOSAL.md`](NPU_SPECIALIZATION_PROPOSAL.md) |
+| v0.1.0 | Dense ternary MNIST MLP (`784 -> 128 -> 10`), bit-exact Q8.24 parity, `crates.io` release |
+| v0.1.1 | Programmable NPU top (`program.mem` + ping-pong banks), Urbana `100 MHz` timing closure, `tars-core` (`#![no_std]`), optional `viz` feature |
+| v0.2.0 / v0.2.1 | Ternary CNN software (`Conv2d`, `MaxPool2d`, `Flatten`, 4D `NCHW`, recursive `Module::backward`) and `conv_engine.sv` RTL per [`specs/CNN_TERNARY.md`](specs/CNN_TERNARY.md) |
+| v0.3.0 | GPU training via `cubecl` (`vulkan`) with custom ternary kernels, `BatchNorm2d` folding, `GlobalAvgPool`, and CIFAR-10 benchmark; device dimension compile-time and feature-gated |
+| v1.0+ | `Model<M>` DAG (`ResidualBlock`), per-network manifest-to-RTL generator per [`NPU_SPECIALIZATION_PROPOSAL.md`](NPU_SPECIALIZATION_PROPOSAL.md), and SemVer 1.0 API stability |
