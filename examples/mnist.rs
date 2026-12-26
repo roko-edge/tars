@@ -43,11 +43,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         .with_size()
         .with_accuracy(&data.eval, &Hardmax)
         .with_ternary_accuracy(&data.eval, &Hardmax)
+        .with_q8_24_accuracy(&data.eval)
         .with_sparsity();
     println!("{report}");
 
     if let Some(q) = &report.quantized {
-        export_quantized_model(&q.model, &q.scales)?;
+        export_quantized_model_to(&q.model, &q.scales, "npu/data")?;
         export_inference(&q.model, &q.scales, &data.eval[..100])?;
     }
 

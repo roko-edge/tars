@@ -253,8 +253,16 @@ impl Sequential {
 
         (correct as f32 / dataset.len() as f32) * 100.0
     }
-}
 
+    pub fn export_npu(
+        &self,
+        dir: impl AsRef<std::path::Path>,
+    ) -> Result<Vec<f32>, Box<dyn std::error::Error>> {
+        let (q_model, scales) = self.quantize();
+        crate::export::export_quantized_model_to(&q_model, &scales, dir)?;
+        Ok(scales)
+    }
+}
 impl Module for Sequential {
     fn forward(&self, input: &Tensor<f32>) -> Tensor<f32> {
         let mut output = input.clone();

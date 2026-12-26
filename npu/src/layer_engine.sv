@@ -41,62 +41,65 @@ module layer_engine
   );
 
   logic signed [31:0] ep_out;
+  logic ep_valid_in, ep_valid_out;
+
   epilogue u_epilogue (
-      .pe_acc(pe_acc),
-      .b(b[j]),
-      .w0(w0),
-      .act_fn(act_fn),
-      .out(ep_out)
+      .clk      (clk),
+      .rst      (rst),
+      .valid_in (ep_valid_in),
+      .pe_acc   (pe_acc),
+      .b        (b[j]),
+      .w0       (w0),
+      .act_fn   (act_fn),
+      .out      (ep_out),
+      .valid_out(ep_valid_out)
   );
 
-  always_ff @(posedge clk or posedge rst) begin
+  always_ff @(posedge clk) begin
     if (rst) begin
-      j <= 0;
-      i <= 0;
-      w_ptr <= 0;
-      for (int k = 0; k < OUT; ++k) begin
-        result[k] <= 0;
-      end
-      done  <= 0;
-
-      state <= IDLE;
-
+      j           <= 0;
+      i           <= 0;
+      w_ptr       <= 0;
+      done        <= 0;
+      ep_valid_in <= 0;
+      state       <= IDLE;
     end else begin
-      done <= (state == WRITE) && (32'(j) == OUT - 1);
+      done        <= (state == WRITE) && ep_valid_out && (32'(j) == OUT - 1);
+      ep_valid_in <= 0;
       unique case (state)
         IDLE: begin
           if (start) begin
             state <= RUN;
-            i <= 0;
-            j <= 0;
+            i     <= 0;
+            j     <= 0;
             w_ptr <= 0;
           end
         end
         RUN: begin
           if (32'(i) == IN - 1) begin
-            state <= WRITE;
+            state       <= WRITE;
+            ep_valid_in <= 1;
           end else begin
-            i <= i + 1;
+            i     <= i + 1;
             w_ptr <= w_ptr + 1;
           end
-
         end
         WRITE: begin
-          result[j] <= ep_out;
-          i <= 0;
-          if (32'(j) == OUT - 1) begin
-            state <= IDLE;
-            j <= 0;
-            w_ptr <= 0;
-          end else begin
-            j <= j + 1;
-            w_ptr <= w_ptr + 1;
-            state <= RUN;
+          if (ep_valid_out) begin
+            result[j] <= ep_out;
+            i         <= 0;
+            if (32'(j) == OUT - 1) begin
+              state <= IDLE;
+              j     <= 0;
+              w_ptr <= 0;
+            end else begin
+              j     <= j + 1;
+              w_ptr <= w_ptr + 1;
+              state <= RUN;
+            end
           end
-
         end
       endcase
-
     end
   end
 endmodule

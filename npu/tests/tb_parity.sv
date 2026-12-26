@@ -79,8 +79,8 @@ module tb_parity;
     rst = 0;
     @(posedge clk);
 
-    $display("=== [TIER 2 PARITY] MNIST inference in NPU is running (50.816 weights) ===");
-
+    $display("=== [TIER 2 PARITY] MNIST inference in NPU is running (%0d weights) ===",
+             IN * H + H * OUT);
     for (int s = 0; s < SAMPLES; s++) begin
       int ok;
       ok = 0;

@@ -12,6 +12,7 @@ pub struct QuantizedMetrics {
     pub model: Sequential,
     pub scales: Vec<f32>,
     pub accuracy: Option<f32>,
+    pub q8_24_counts: Option<(usize, usize)>,
     pub sparsity: Option<(f32, Vec<f32>)>,
 }
 
@@ -84,6 +85,7 @@ impl<'a> ModelReport<'a> {
                 model,
                 scales,
                 accuracy: None,
+                q8_24_counts: None,
                 sparsity: None,
             }
         })
@@ -102,6 +104,14 @@ impl<'a> ModelReport<'a> {
     pub fn with_ternary_accuracy(mut self, dataset: &[Data], decision: &impl Decision) -> Self {
         let q = self.ensure_quantized();
         q.accuracy = Some(q.model.evaluate_accuracy(dataset, decision));
+        self
+    }
+
+    pub fn with_q8_24_accuracy(mut self, dataset: &[Data]) -> Self {
+        let q = self.ensure_quantized();
+        q.q8_24_counts = Some(crate::export::evaluate_q8_24_counts(
+            &q.model, &q.scales, dataset,
+        ));
         self
     }
 
@@ -176,6 +186,14 @@ impl ModelReport<'_> {
                 }
                 None => write_field(f, label, format_args!("{t3:.2}%"))?,
             }
+        }
+        if let Some((ok, total)) = self.quantized.as_ref().and_then(|q| q.q8_24_counts) {
+            let pct = (ok as f32 / total as f32) * 100.0;
+            write_field(
+                f,
+                "Ternary (Q8.24)",
+                format_args!("{pct:.2}% ({ok}/{total})"),
+            )?;
         }
         Ok(())
     }
