@@ -89,6 +89,9 @@ pub fn validate_npu_model(model: &Sequential, scales: &[f32]) -> Result<(), Box<
             AnyModule::Activation(Activation::Sigmoid) => {
                 return Err("Sigmoid activation is not supported by NPU RTL".into());
             }
+            AnyModule::Activation(Activation::Silu) => {
+                return Err("SiLU activation is not supported by NPU RTL".into());
+            }
         }
     }
     if linear_count == 0 {
