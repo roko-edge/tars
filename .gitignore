@@ -9,16 +9,20 @@ build/
 src/view/artifacts/*
 .nvim/
 npu/.nvim/
-# Hardware Synthesis (Vivado / EDA Tools)
+# Hardware Simulation & Synthesis (Verilator / Vivado / EDA Tools)
+obj_dir/
 build_vivado/
 .Xil/
+*.bit
+*.vcd
 *.jou
 *.log
 *.pb
 *.str
 
-# NPU Generated Memory Files
-npu/data/*.mem
+# NPU Generated Memory & Test Vector Files
+*.mem
+tests/vectors/
 
 # Local FPGA Synthesis Laboratory (git-ignored)
 synthesis/
